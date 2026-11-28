@@ -80,6 +80,13 @@ export const STRINGS: Record<Lang, Record<string, string>> = {
     versionLatest: 'Mới nhất',
     whatsNewTitle: 'Có gì mới',
     smartTubeNoteTitle: 'Lưu ý SmartTube TV & khắc phục tải mãi không phát',
+    kodiNoteTitle: 'Khắc phục lỗi cài Kodi & TV bộ nhớ thấp (< 1 GB)',
+    variantSelectorTitle: 'Chọn gói cài đặt APK (thử bản khác nếu TV báo lỗi)',
+    btnClearCache: 'Xóa bộ nhớ tạm APK',
+    btnForceUninstallKodi: 'Gỡ Kodi cũ / xung đột',
+    cacheClearedToast: 'Đã dọn sạch bộ nhớ tạm APK của KV-Store.',
+    cacheAlreadyCleanToast:
+      'Bộ nhớ tạm KV-Store đã trống. Hãy dọn thêm bộ nhớ TV (Cài đặt → Bộ nhớ → Dữ liệu đã lưu vào bộ nhớ đệm) để trống ≥ 700 MB.',
     presetTitle: 'Ứng dụng Tích hợp Cấu hình Sẵn (Pre-Configured)',
     presetSubtitle:
       'Mỗi APK đã được đóng gói cấu hình tối ưu cho hệ sinh thái KV và xác thực SHA-256 trước khi cài.',
@@ -165,6 +172,13 @@ export const STRINGS: Record<Lang, Record<string, string>> = {
     versionLatest: 'Latest',
     whatsNewTitle: "What's New",
     smartTubeNoteTitle: 'SmartTube TV Notes & Infinite-Loading Recovery',
+    kodiNoteTitle: 'Kodi Install Troubleshooting & Low-Storage TVs (< 1 GB)',
+    variantSelectorTitle: 'Choose APK Build Variant (try another if TV rejects package)',
+    btnClearCache: 'Clear APK Cache',
+    btnForceUninstallKodi: 'Uninstall Old / Conflicting Kodi',
+    cacheClearedToast: 'Cleared temporary APK staging cache in KV-Store.',
+    cacheAlreadyCleanToast:
+      'KV-Store cache is already clean. Free ≥ 700 MB in TV Settings → Storage → Cached data.',
     presetTitle: 'Pre-Configured TV Builds & Presets',
     presetSubtitle:
       'Every APK comes pre-wired for the KV media ecosystem and verified by SHA-256 before installation.',

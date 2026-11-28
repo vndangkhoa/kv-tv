@@ -328,6 +328,16 @@ export function useTvBridge({ apps, onNotify }: UseTvBridgeOptions) {
     native?.openUnknownSourcesSettings?.();
   }, []);
 
+  const cleanTempApks = useCallback((): number => {
+    const native = getNativeBridge();
+    if (!native || typeof native.cleanTempApks !== 'function') return 0;
+    try {
+      return Number(native.cleanTempApks() || 0);
+    } catch {
+      return 0;
+    }
+  }, []);
+
   return {
     isNative,
     isTvMode,
@@ -344,5 +354,6 @@ export function useTvBridge({ apps, onNotify }: UseTvBridgeOptions) {
     launchApp,
     uninstallApp,
     openUnknownSourcesSettings,
+    cleanTempApks,
   };
 }

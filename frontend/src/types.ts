@@ -4,6 +4,29 @@ export type NavTab = 'store' | 'updates' | 'presets' | 'codes' | 'promo';
 
 export type InstallStatus = 'NOT_INSTALLED' | 'UPDATE' | 'INSTALLED';
 
+export interface ApkVariant {
+  id: string;
+  recommended?: boolean;
+  label_vi: string;
+  label_en: string;
+  hint_vi?: string;
+  hint_en?: string;
+  arch: string;
+  version: string;
+  versionCode: number;
+  size: string;
+  fileSize?: number;
+  apkFileName: string;
+  sha256: string;
+  signingCertSha256?: string;
+  apkUrl?: string;
+  backupApkUrl?: string;
+  apkDownloadUrl?: string;
+  primaryApkUrl?: string;
+  fallbackDownloadUrl?: string;
+  hasPrimaryVpsFile?: boolean;
+}
+
 export interface AppItem {
   id: string;
   name: string;
@@ -53,6 +76,7 @@ export interface AppItem {
   fallbackDownloadUrl?: string;
   presetUrl?: string | null;
   hasPrimaryVpsFile?: boolean;
+  apkVariants?: ApkVariant[];
   updatedAt?: string;
 }
 

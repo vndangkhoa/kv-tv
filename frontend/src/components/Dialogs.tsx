@@ -45,6 +45,7 @@ interface AppDetailDialogProps {
   onInstallApp: (app: AppItem) => void;
   onLaunchApp: (app: AppItem) => void;
   onUninstallApp: (pkg: string) => void;
+  onCleanTempApks?: () => number;
   onCopy: (val: string) => void;
   onShowQr: (url: string, title: string) => void;
 }
@@ -59,10 +60,48 @@ export function AppDetailDialog({
   onInstallApp,
   onLaunchApp,
   onUninstallApp,
+  onCleanTempApks,
   onCopy,
   onShowQr,
 }: AppDetailDialogProps) {
+  const [selectedVariantId, setSelectedVariantId] = useState<string>('');
+
+  useEffect(() => {
+    if (!app?.apkVariants || app.apkVariants.length === 0) {
+      setSelectedVariantId('');
+      return;
+    }
+    const preferred = app.apkVariants.find((v) => v.recommended) || app.apkVariants[0];
+    setSelectedVariantId(preferred?.id || '');
+  }, [app]);
+
   if (!app) return null;
+
+  const variants = app.apkVariants || [];
+  const activeVariant =
+    variants.find((v) => v.id === selectedVariantId) ||
+    variants.find((v) => v.recommended) ||
+    variants[0] ||
+    null;
+
+  const effectiveApp: AppItem = activeVariant
+    ? {
+        ...app,
+        name: activeVariant.recommended ? app.name : `${app.name} (${activeVariant.id})`,
+        version: activeVariant.version || app.version,
+        versionCode: activeVariant.versionCode || app.versionCode,
+        size: activeVariant.size || app.size,
+        fileSizeFormatted: activeVariant.size || app.fileSizeFormatted,
+        arch: activeVariant.arch || app.arch,
+        sha256: activeVariant.sha256 || app.sha256,
+        signingCertSha256: activeVariant.signingCertSha256 || app.signingCertSha256,
+        apkFileName: activeVariant.apkFileName || app.apkFileName,
+        apkDownloadUrl: activeVariant.apkDownloadUrl || app.apkDownloadUrl,
+        primaryApkUrl: activeVariant.primaryApkUrl || app.primaryApkUrl,
+        fallbackDownloadUrl: activeVariant.fallbackDownloadUrl || app.fallbackDownloadUrl,
+        backupApkUrl: activeVariant.backupApkUrl || app.backupApkUrl,
+      }
+    : app;
 
   const edition = pickLocalized(app as unknown as Record<string, unknown>, 'edition', lang);
   const desc = pickLocalized(app as unknown as Record<string, unknown>, 'description', lang);
@@ -73,7 +112,12 @@ export function AppDetailDialog({
     'presetFeatures',
     lang
   );
-  const downloadUrl = resolveAbsoluteUrl(getPrimaryDownloadPath(app));
+  const downloadUrl = resolveAbsoluteUrl(getPrimaryDownloadPath(effectiveApp));
+  const variantHint = activeVariant
+    ? lang === 'vi'
+      ? activeVariant.hint_vi || activeVariant.hint_en || ''
+      : activeVariant.hint_en || activeVariant.hint_vi || ''
+    : '';
 
   return (
     <Dialog
@@ -89,7 +133,7 @@ export function AppDetailDialog({
       <VStack gap={4} align="stretch">
         <DialogHeader
           title={app.name}
-          subtitle={`${edition} · v${app.version} (${app.fileSizeFormatted || app.size})`}
+          subtitle={`${edition} · v${effectiveApp.version} (${effectiveApp.fileSizeFormatted || effectiveApp.size})`}
           startContent={<AppIconGlyph id={app.id} iconType={app.iconType} />}
           onOpenChange={(open) => {
             if (!open) onClose();
@@ -100,13 +144,13 @@ export function AppDetailDialog({
           <Badge label={`AFTV ${app.aftvCode || app.shortCode}`} variant="red" />
           <Token label={`/${app.shortCode}`} size="sm" />
           <Token label={app.minAndroid || 'Android TV'} size="sm" />
-          <Token label={app.arch || 'Universal'} size="sm" />
+          <Token label={effectiveApp.arch || 'Universal'} size="sm" />
           {detail?.installed && (
             <Badge
               label={
                 detail.updateAvailable
-                  ? `${tr(lang, 'statusUpdate')} (${detail.installedVersionName || detail.installedVersionCode} -> ${app.version})`
-                  : `${tr(lang, 'statusInstalled')} (${detail.installedVersionName || app.version})`
+                  ? `${tr(lang, 'statusUpdate')} (${detail.installedVersionName || detail.installedVersionCode} -> ${effectiveApp.version})`
+                  : `${tr(lang, 'statusInstalled')} (${detail.installedVersionName || effectiveApp.version})`
               }
               variant={detail.updateAvailable ? 'warning' : 'success'}
             />
@@ -119,10 +163,66 @@ export function AppDetailDialog({
 
         {notes && (
           <Banner
-            status={app.id === 'smarttube-tv' ? 'warning' : 'info'}
-            title={app.id === 'smarttube-tv' ? tr(lang, 'smartTubeNoteTitle') : tr(lang, 'btnGuide')}
+            status={app.id === 'smarttube-tv' || app.id === 'kodi-kv' ? 'warning' : 'info'}
+            title={
+              app.id === 'smarttube-tv'
+                ? tr(lang, 'smartTubeNoteTitle')
+                : app.id === 'kodi-kv'
+                  ? tr(lang, 'kodiNoteTitle')
+                  : tr(lang, 'btnGuide')
+            }
             description={notes}
           />
+        )}
+
+        {variants.length > 1 && (
+          <Card padding={3} variant="muted">
+            <VStack gap={2} align="stretch">
+              <Text size="xsm" weight="semibold">
+                {tr(lang, 'variantSelectorTitle')}
+              </Text>
+              <HStack gap={2} wrap="wrap">
+                {variants.map((v) => {
+                  const isSelected = activeVariant?.id === v.id;
+                  const label = lang === 'vi' ? v.label_vi : v.label_en;
+                  return (
+                    <Button
+                      key={v.id}
+                      label={label}
+                      variant={isSelected ? 'primary' : 'secondary'}
+                      size="sm"
+                      onClick={() => setSelectedVariantId(v.id)}
+                    />
+                  );
+                })}
+              </HStack>
+              {variantHint && (
+                <Text size="xsm" color="secondary">
+                  {variantHint}
+                </Text>
+              )}
+              {isNative && app.id === 'kodi-kv' && (
+                <HStack gap={2} wrap="wrap">
+                  {onCleanTempApks && (
+                    <Button
+                      label={tr(lang, 'btnClearCache')}
+                      variant="secondary"
+                      size="sm"
+                      icon={<Delete size={14} />}
+                      onClick={() => onCleanTempApks()}
+                    />
+                  )}
+                  <Button
+                    label={tr(lang, 'btnForceUninstallKodi')}
+                    variant="destructive"
+                    size="sm"
+                    icon={<Trash2 size={14} />}
+                    onClick={() => onUninstallApp(detail?.installedPackage || app.packageName)}
+                  />
+                </HStack>
+              )}
+            </VStack>
+          </Card>
         )}
 
         {changelog && (
@@ -153,7 +253,7 @@ export function AppDetailDialog({
             Package: <Code>{app.packageName}</Code>
           </Text>
           <Text size="xsm" color="secondary" wordBreak="break-all">
-            SHA-256: <Code>{app.sha256}</Code>
+            SHA-256: <Code>{effectiveApp.sha256}</Code>
           </Text>
         </VStack>
 
@@ -181,17 +281,17 @@ export function AppDetailDialog({
                 variant="primary"
                 size="md"
                 icon={<ArrowDownToLine size={16} />}
-                onClick={() => onInstallApp(app)}
+                onClick={() => onInstallApp(effectiveApp)}
               />
             )}
 
-            {app.backupApkUrl && !isNative && (
+            {effectiveApp.backupApkUrl && !isNative && (
               <Button
                 label={tr(lang, 'btnBackupDownload')}
                 variant="secondary"
                 size="md"
                 icon={<ExternalLink size={15} />}
-                href={app.backupApkUrl}
+                href={effectiveApp.backupApkUrl}
                 target="_blank"
                 rel="noreferrer"
               />
@@ -202,7 +302,7 @@ export function AppDetailDialog({
               variant="secondary"
               size="md"
               icon={<QrCode size={15} />}
-              onClick={() => onShowQr(downloadUrl, `${app.name} v${app.version}`)}
+              onClick={() => onShowQr(downloadUrl, `${effectiveApp.name} v${effectiveApp.version}`)}
             />
 
             <Button

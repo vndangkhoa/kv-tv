@@ -1065,6 +1065,53 @@ function getBackupApkUrl(app) {
 }
 
 /**
+ * Resolve local file on VPS disk (`UPLOADS_DIR` or `PUBLIC_DIR`) by basename if present and non-empty.
+ * @param {string} fileName
+ * @returns {{ filePath: string, stat: fs.Stats, fileName: string } | null}
+ */
+function resolveLocalFileByName(fileName) {
+  const base = path.basename(String(fileName || '').trim());
+  if (!base) return null;
+  for (const dir of [UPLOADS_DIR, PUBLIC_DIR]) {
+    const fullPath = path.join(dir, base);
+    try {
+      if (fs.existsSync(fullPath)) {
+        const stat = fs.statSync(fullPath);
+        if (stat.isFile() && stat.size > 0) {
+          return { filePath: fullPath, stat, fileName: base };
+        }
+      }
+    } catch {
+      // Ignore stat error
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve optional APK variant entry on an app by `id`, `arch`, or `apkFileName`.
+ * @param {object} app
+ * @param {string} variantParam
+ * @returns {object | null}
+ */
+function resolveAppApkVariant(app, variantParam) {
+  if (!app || !Array.isArray(app.apkVariants) || app.apkVariants.length === 0) {
+    return null;
+  }
+  const norm = String(variantParam ?? '').trim().toLowerCase();
+  if (!norm) return null;
+  return (
+    app.apkVariants.find((v) => {
+      if (!v) return false;
+      if (String(v.id || '').trim().toLowerCase() === norm) return true;
+      if (String(v.arch || '').trim().toLowerCase() === norm) return true;
+      if (String(v.apkFileName || '').trim().toLowerCase() === norm) return true;
+      return false;
+    }) || null
+  );
+}
+
+/**
  * Resolve local APK file on VPS disk (`UPLOADS_DIR` or `PUBLIC_DIR`) if present and non-empty.
  * @param {object} app
  * @returns {{ filePath: string, stat: fs.Stats, fileName: string } | null}
@@ -1082,19 +1129,9 @@ function resolveLocalApkPath(app) {
   );
 
   for (const name of candidateNames) {
-    const base = path.basename(name);
-    for (const dir of [UPLOADS_DIR, PUBLIC_DIR]) {
-      const fullPath = path.join(dir, base);
-      try {
-        if (fs.existsSync(fullPath)) {
-          const stat = fs.statSync(fullPath);
-          if (stat.isFile() && stat.size > 0) {
-            return { filePath: fullPath, stat, fileName: canonicalName };
-          }
-        }
-      } catch {
-        // Ignore stat error
-      }
+    const found = resolveLocalFileByName(name);
+    if (found) {
+      return { filePath: found.filePath, stat: found.stat, fileName: canonicalName };
     }
   }
   return null;
@@ -1173,6 +1210,27 @@ function decorateAppForPublic(app) {
       ? String(app.aftvCode).trim()
       : null;
 
+  const decoratedVariants = Array.isArray(app.apkVariants) && app.apkVariants.length > 0
+    ? app.apkVariants.map((v) => {
+        const vFileName = path.basename(String(v.apkFileName || fileName).trim());
+        const vLocal = resolveLocalFileByName(vFileName);
+        const vBackup =
+          (typeof v.backupApkUrl === 'string' && v.backupApkUrl.trim()) ||
+          `https://git.khoavo.myds.me/vndangkhoa/kv-tv/releases/download/v1.0.0/${vFileName}`;
+        const vQuery = `variant=${encodeURIComponent(v.id)}`;
+        return {
+          ...v,
+          apkFileName: vFileName,
+          apkUrl: v.apkUrl || `https://tv.vndns.net/uploads/${vFileName}`,
+          backupApkUrl: vBackup,
+          apkDownloadUrl: `/api/download/${app.id}?type=apk&${vQuery}`,
+          primaryApkUrl: `/api/download/${app.id}?type=apk&${vQuery}&source=vps`,
+          fallbackDownloadUrl: `/api/download/${app.id}?type=apk&${vQuery}&source=backup`,
+          hasPrimaryVpsFile: Boolean(vLocal),
+        };
+      })
+    : undefined;
+
   return {
     ...app,
     shortPath,
@@ -1186,6 +1244,7 @@ function decorateAppForPublic(app) {
     primaryApkUrl: `/api/download/${app.id}?type=apk&source=vps`,
     fallbackDownloadUrl: `/api/download/${app.id}?type=apk&source=backup`,
     hasPrimaryVpsFile: Boolean(localApk),
+    ...(decoratedVariants ? { apkVariants: decoratedVariants } : {}),
   };
 }
 
@@ -1553,8 +1612,18 @@ function handleApkDownload(req, res, app, searchParams, options = {}) {
   const method = (req.method || 'GET').toUpperCase();
   const ip = getClientIp(req);
   const isLoopback = ip === '127.0.0.1' || ip === '::1';
-  const fileName = getCanonicalApkFileName(app);
-  const backupUrl = getBackupApkUrl(app);
+  const requestedVariant =
+    options.variant || searchParams.get('variant') || searchParams.get('arch') || '';
+  const variant = resolveAppApkVariant(app, requestedVariant);
+  const fileName = variant
+    ? path.basename(String(variant.apkFileName || getCanonicalApkFileName(app)).trim())
+    : getCanonicalApkFileName(app);
+  const backupUrl =
+    (variant && typeof variant.backupApkUrl === 'string' && variant.backupApkUrl.trim()) ||
+    (variant
+      ? `https://git.khoavo.myds.me/vndangkhoa/kv-tv/releases/download/v1.0.0/${fileName}`
+      : getBackupApkUrl(app));
+  const expectedSha256 = (variant ? variant.sha256 : app.sha256) || '';
   const source = String(searchParams.get('source') || '').toLowerCase();
   const fallback = searchParams.get('fallback');
   const rangeHeader = String(req.headers.range || '').trim();
@@ -1644,7 +1713,7 @@ function handleApkDownload(req, res, app, searchParams, options = {}) {
   }
 
   // Primary VPS check in UPLOADS_DIR (or PUBLIC_DIR)
-  const localApk = resolveLocalApkPath(app);
+  const localApk = variant ? resolveLocalFileByName(fileName) : resolveLocalApkPath(app);
   if (localApk) {
     serveFileWithRange(req, res, localApk.filePath, {
       'Content-Type': 'application/vnd.android.package-archive',
@@ -1652,7 +1721,7 @@ function handleApkDownload(req, res, app, searchParams, options = {}) {
       'Cache-Control': 'no-store',
       'X-Download-Source': 'vps-primary',
       'X-Backup-Url': backupUrl,
-      'X-KVTV-SHA256': app.sha256 || '',
+      'X-KVTV-SHA256': expectedSha256,
     });
     return;
   }
@@ -3125,6 +3194,22 @@ const server = http.createServer(async (req, res) => {
         );
         if (matchingApp && baseUploadName.toLowerCase().endsWith('.apk')) {
           handleApkDownload(req, res, matchingApp, searchParams);
+          return;
+        }
+        let matchingVariantApp = null;
+        let matchingVariant = null;
+        for (const a of store.apps) {
+          const hit = resolveAppApkVariant(a, baseUploadName);
+          if (hit) {
+            matchingVariantApp = a;
+            matchingVariant = hit;
+            break;
+          }
+        }
+        if (matchingVariantApp && matchingVariant && baseUploadName.toLowerCase().endsWith('.apk')) {
+          handleApkDownload(req, res, matchingVariantApp, searchParams, {
+            variant: matchingVariant.id,
+          });
           return;
         }
         const localFilePath = path.join(UPLOADS_DIR, baseUploadName);
