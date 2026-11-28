@@ -315,7 +315,7 @@ def _jsonrpc(method, params=None):
 
 
 def ensure_netflix_skin_settings():
-    """Ensure Netflix skin settings are initialized and switch existing upgrades to skin.bingie once."""
+    """Ensure Netflix skin settings are initialized and switch existing upgrades to Bingie once."""
     try:
         import os
         import xbmc
@@ -342,6 +342,7 @@ def ensure_netflix_skin_settings():
     <setting id="MovieDetailsHome" type="bool">true</setting>
     <setting id="UseBingieOSD" type="bool">true</setting>
     <setting id="UseBingieInfoDialog" type="bool">true</setting>
+    <setting id="AutoYoutubeTrailer" type="string">false</setting>
     <setting id="WidgetsGlobalLimit" type="string">30</setting>
 </settings>
 """
@@ -354,6 +355,22 @@ def ensure_netflix_skin_settings():
                 xbmc.executebuiltin('Skin.SetBool(ShowAllWidgets)')
                 xbmc.executebuiltin('Skin.SetBool(BingieFirstStartupDone)')
                 xbmc.executebuiltin('Skin.SetBool(BingieSecondStartupDone)')
+
+            if not xbmc.getCondVisibility('System.HasAddon(skin.bingie)'):
+                tbm_flag_path = xbmcvfs.translatePath('special://userdata/kvnetflix_tbm_v211.flag')
+                if not os.path.exists(tbm_flag_path):
+                    with open(tbm_flag_path, 'w', encoding='utf-8') as f:
+                        f.write('ok\n')
+                    res = _jsonrpc('Settings.GetSettingValue', {'setting': 'lookandfeel.skin'})
+                    current_skin = (res.get('result') or {}).get('value') or xbmc.getSkinDir()
+                    if current_skin != 'skin.titan.bingie.mod':
+                        _jsonrpc('Addons.SetAddonEnabled', {'addonid': 'skin.titan.bingie.mod', 'enabled': True})
+                        _jsonrpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.titan.bingie.mod'})
+                        for _ in range(20):
+                            time.sleep(0.25)
+                            if xbmc.getCondVisibility('Window.IsActive(yesnodialog)'):
+                                xbmc.executebuiltin('SendClick(yesnodialog,11)')
+                                break
 
         if xbmc.getCondVisibility('System.HasAddon(skin.bingie)'):
             bingie_data_dir = xbmcvfs.translatePath('special://userdata/addon_data/skin.bingie')
