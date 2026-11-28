@@ -4,7 +4,7 @@
        version="1.1.0"
        provider-name="KV-TV">
   <requires>
-    <import addon="xbmc.python" version="3.0.1"/>
+    <import addon="xbmc.python" version="3.0.0"/>
     <import addon="inputstream.adaptive" optional="true"/>
   </requires>
   <extension point="xbmc.python.pluginsource" library="default.py">
@@ -13,7 +13,7 @@
   <extension point="xbmc.service" library="service.py"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="en_GB">KV-Netflix - Vietnamese &amp; Asian Movies &amp; Series</summary>
-    <description lang="en_GB">Watch trending movies, HD/4K series, and top Asian drama with fast streaming from KV-Netflix on Kodi 20/21 Omega.</description>
+    <description lang="en_GB">Watch trending movies, HD/4K series, and top Asian drama with fast streaming from KV-Netflix on Kodi 19 Matrix / 20 Nexus / 21 Omega.</description>
     <disclaimer lang="en_GB">Powered by KV-TV network.</disclaimer>
     <language>en vi</language>
     <platform>all</platform>

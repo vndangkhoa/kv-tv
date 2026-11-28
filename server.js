@@ -1145,6 +1145,7 @@ const ULTRA_SHORT_TO_CODE = Object.freeze({
   '4': '88104',
   '5': '88105',
   '6': '88106',
+  '7': '88107',
 });
 
 const CODE_TO_ULTRA_SHORT = Object.freeze({
@@ -1155,6 +1156,7 @@ const CODE_TO_ULTRA_SHORT = Object.freeze({
   '88104': '4',
   '88105': '5',
   '88106': '6',
+  '88107': '7',
 });
 
 /**
@@ -2091,7 +2093,16 @@ const server = http.createServer(async (req, res) => {
             installedCert !== expectedCert
         );
         const debuggableUpgrade = Boolean(app.releaseOnly && matched.isDebuggable);
-        const versionUpgrade = latestCode > matched.versionCode;
+        // If an older Android TV intentionally installed Kodi Legacy (v18/v19, versionCode < 2000000)
+        // with the official XBMC certificate, do not nag it to upgrade to Kodi 21.3.
+        const isIntentionalLegacyKodi =
+          app.id === 'kodi-kv' &&
+          matched.versionCode > 0 &&
+          matched.versionCode < 2000000 &&
+          !signatureMismatch;
+        const versionUpgrade = isIntentionalLegacyKodi
+          ? false
+          : latestCode > matched.versionCode;
         const needsUpdate = versionUpgrade || debuggableUpgrade || signatureMismatch;
 
         const entry = {
@@ -2311,7 +2322,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       // In-Memory Preset handling when no file is stored in uploads/
-      if (app.id === 'kodi-kv') {
+      if (app.id === 'kodi-kv' || app.id === 'kodi-legacy') {
         const kodiZip = buildKodiAddonZipBuffer();
         if (kodiZip) {
           res.writeHead(200, {

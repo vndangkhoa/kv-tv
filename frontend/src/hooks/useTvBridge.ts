@@ -119,6 +119,17 @@ export function useTvBridge({ apps, onNotify }: UseTvBridgeOptions) {
             ) as InstalledDetailsPayload;
             setCanInstallUnknown(scannedDetails.canRequestPackageInstalls !== false);
             if (scannedDetails.byId) {
+              const kodiModern = scannedDetails.byId['kodi-kv'];
+              if (
+                kodiModern &&
+                kodiModern.installed &&
+                kodiModern.installedVersionCode > 0 &&
+                kodiModern.installedVersionCode < 2000000 &&
+                !kodiModern.signatureMismatch
+              ) {
+                kodiModern.updateAvailable = false;
+                kodiModern.status = 'INSTALLED';
+              }
               setInstalledById(scannedDetails.byId);
             }
           } catch {

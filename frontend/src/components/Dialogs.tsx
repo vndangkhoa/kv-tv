@@ -163,11 +163,15 @@ export function AppDetailDialog({
 
         {notes && (
           <Banner
-            status={app.id === 'smarttube-tv' || app.id === 'kodi-kv' ? 'warning' : 'info'}
+            status={
+              app.id === 'smarttube-tv' || app.id === 'kodi-kv' || app.id === 'kodi-legacy'
+                ? 'warning'
+                : 'info'
+            }
             title={
               app.id === 'smarttube-tv'
                 ? tr(lang, 'smartTubeNoteTitle')
-                : app.id === 'kodi-kv'
+                : app.id === 'kodi-kv' || app.id === 'kodi-legacy'
                   ? tr(lang, 'kodiNoteTitle')
                   : tr(lang, 'btnGuide')
             }
@@ -201,7 +205,7 @@ export function AppDetailDialog({
                   {variantHint}
                 </Text>
               )}
-              {isNative && app.id === 'kodi-kv' && (
+              {isNative && (app.id === 'kodi-kv' || app.id === 'kodi-legacy') && (
                 <HStack gap={2} wrap="wrap">
                   {onCleanTempApks && (
                     <Button
