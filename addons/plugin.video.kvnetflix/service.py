@@ -300,18 +300,33 @@ def ensure_proxy_running():
     return is_proxy_alive()
 
 
+def _jsonrpc(method, params=None):
+    """Execute a Kodi JSON-RPC call cleanly."""
+    import json
+    import xbmc
+    payload = {'jsonrpc': '2.0', 'id': 1, 'method': method}
+    if params is not None:
+        payload['params'] = params
+    try:
+        raw = xbmc.executeJSONRPC(json.dumps(payload))
+        return json.loads(raw) if raw else {}
+    except Exception:
+        return {}
+
+
 def ensure_netflix_skin_settings():
-    """Ensure skin.titan.bingie.mod default Netflix layout settings are initialized on first boot."""
+    """Ensure Netflix skin settings are initialized and switch existing upgrades to skin.bingie once."""
     try:
         import os
-        import json
         import xbmc
         import xbmcvfs
-        skin_data_dir = xbmcvfs.translatePath('special://userdata/addon_data/skin.titan.bingie.mod')
-        os.makedirs(skin_data_dir, exist_ok=True)
-        settings_file = os.path.join(skin_data_dir, 'settings.xml')
-        if not os.path.exists(settings_file):
-            default_skin_xml = """<settings version="2">
+
+        if xbmc.getCondVisibility('System.HasAddon(skin.titan.bingie.mod)'):
+            skin_data_dir = xbmcvfs.translatePath('special://userdata/addon_data/skin.titan.bingie.mod')
+            os.makedirs(skin_data_dir, exist_ok=True)
+            settings_file = os.path.join(skin_data_dir, 'settings.xml')
+            if not os.path.exists(settings_file):
+                default_skin_xml = """<settings version="2">
     <setting id="HomeLayout" type="string">bingie</setting>
     <setting id="homelayout" type="string">bingie</setting>
     <setting id="HomeLayout.label" type="string">[UPPERCASE]Bingie[/UPPERCASE]</setting>
@@ -330,14 +345,47 @@ def ensure_netflix_skin_settings():
     <setting id="WidgetsGlobalLimit" type="string">30</setting>
 </settings>
 """
-            with open(settings_file, 'w', encoding='utf-8') as f:
-                f.write(default_skin_xml)
-        xbmc.executebuiltin('Skin.SetString(HomeLayout,bingie)')
-        xbmc.executebuiltin('Skin.SetString(widgetstyle,poster)')
-        xbmc.executebuiltin('Skin.SetString(widgetstyle.label,Poster)')
-        xbmc.executebuiltin('Skin.SetBool(ShowAllWidgets)')
-        xbmc.executebuiltin('Skin.SetBool(BingieFirstStartupDone)')
-        xbmc.executebuiltin('Skin.SetBool(BingieSecondStartupDone)')
+                with open(settings_file, 'w', encoding='utf-8') as f:
+                    f.write(default_skin_xml)
+            if xbmc.getSkinDir() == 'skin.titan.bingie.mod':
+                xbmc.executebuiltin('Skin.SetString(HomeLayout,bingie)')
+                xbmc.executebuiltin('Skin.SetString(widgetstyle,poster)')
+                xbmc.executebuiltin('Skin.SetString(widgetstyle.label,Poster)')
+                xbmc.executebuiltin('Skin.SetBool(ShowAllWidgets)')
+                xbmc.executebuiltin('Skin.SetBool(BingieFirstStartupDone)')
+                xbmc.executebuiltin('Skin.SetBool(BingieSecondStartupDone)')
+
+        if xbmc.getCondVisibility('System.HasAddon(skin.bingie)'):
+            bingie_data_dir = xbmcvfs.translatePath('special://userdata/addon_data/skin.bingie')
+            os.makedirs(bingie_data_dir, exist_ok=True)
+            bingie_settings = os.path.join(bingie_data_dir, 'settings.xml')
+            if not os.path.exists(bingie_settings):
+                with open(bingie_settings, 'w', encoding='utf-8') as f:
+                    f.write(
+                        '<settings version="2">\n'
+                        '    <setting id="BingieFirstStartupDone" type="bool">true</setting>\n'
+                        '    <setting id="BingieSecondStartupDone" type="bool">true</setting>\n'
+                        '    <setting id="AutoYoutubeTrailer" type="string">false</setting>\n'
+                        '</settings>\n'
+                    )
+            if xbmc.getSkinDir() == 'skin.bingie':
+                xbmc.executebuiltin('Skin.SetBool(BingieFirstStartupDone)')
+                xbmc.executebuiltin('Skin.SetBool(BingieSecondStartupDone)')
+
+            flag_path = xbmcvfs.translatePath('special://userdata/kvnetflix_bingie_v202.flag')
+            if not os.path.exists(flag_path):
+                with open(flag_path, 'w', encoding='utf-8') as f:
+                    f.write('ok\n')
+                res = _jsonrpc('Settings.GetSettingValue', {'setting': 'lookandfeel.skin'})
+                current_skin = (res.get('result') or {}).get('value') or xbmc.getSkinDir()
+                if current_skin != 'skin.bingie':
+                    _jsonrpc('Addons.SetAddonEnabled', {'addonid': 'skin.bingie', 'enabled': True})
+                    _jsonrpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.bingie'})
+                    for _ in range(20):
+                        time.sleep(0.25)
+                        if xbmc.getCondVisibility('Window.IsActive(yesnodialog)'):
+                            xbmc.executebuiltin('SendClick(yesnodialog,11)')
+                            break
     except Exception:
         pass
 

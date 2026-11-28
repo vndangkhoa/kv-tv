@@ -2,17 +2,24 @@
 """
 Patch an official unmodified XBMC Foundation Kodi Android APK into a zero-setup
 KV-TV Pre-Configured APK:
-  - Auto-enables plugin.video.kvnetflix in assets/system/addon-manifest.xml
+  - Auto-enables plugin.video.kvnetflix (plus skin.bingie & dependencies when
+    --bingie-dir is provided) in assets/system/addon-manifest.xml
   - Bundles addons/plugin.video.kvnetflix under assets/addons/plugin.video.kvnetflix/
-  - Applies Netflix Obsidian Red (#E50914) color palette to skin.estuary
-  - Injects live KV-Netflix 4K Poster Home Screen widgets & top menu items into
-    skin.estuary/xml/Home.xml (focused by default on first boot)
+  - When --bingie-dir is provided (Kodi 21 Omega):
+      * Bundles authentic Netflix Bingie skin (skin.bingie) + 24 dependencies
+      * Sets lookandfeel.skin default to skin.bingie in assets/system/settings/settings.xml
+      * Skips Bingie first-run wizards (1101/1102) and disables AutoYoutubeTrailer
+      * Wires Spotlight, Home, Movie Hub, TV Show Hub, New Hub, and Bingie Search to
+        plugin://plugin.video.kvnetflix/
+  - Applies Netflix Obsidian Red (#E50914) fallback palette & Home rows to skin.estuary
   - Adds assets/system/advancedsettings.xml for smooth 64 MB HLS buffer tuning
   - Preserves original ZIP compression types (e.g. uncompressed resources.arsc)
     and strips old META-INF signatures ready for zipalign + apksigner.
 """
 
+import argparse
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -105,6 +112,47 @@ KVNETFLIX_MENU_ITEMS = """\t\t\t\t\t\t<item>
 \t\t\t\t\t\t</item>
 """
 
+BINGIE_PATH_OVERRIDES = {
+    "DefSpotlightWidgetContent": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=home&amp;label=New+Releases&amp;widget=1",
+    "DefSpotlightMovieHubContent": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=movies&amp;label=Top+Movies&amp;widget=1",
+    "DefSpotlightTVShowHubContent": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=series&amp;label=Featured+Series&amp;widget=1",
+    "DefSpotlightNewHubContent": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=home&amp;label=New+Releases&amp;widget=1",
+    "DefWidgetName": "KV-Netflix · Phim Mới (New Releases)",
+    "DefWidgetContent": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=home&amp;label=New+Releases",
+    "DefWidget1Name": "KV-Netflix · Phim Lẻ 4K (Top Movies)",
+    "DefWidget1Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=movies&amp;label=Top+Movies",
+    "DefWidget2Name": "KV-Netflix · Phim Bộ (Featured Series)",
+    "DefWidget2Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=series&amp;label=Featured+Series",
+    "DefWidget3Name": "KV-Netflix · Hành Động (Action)",
+    "DefWidget3Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=hanh-dong&amp;label=Action",
+    "DefWidget4Name": "KV-Netflix · Hoạt Hình / Anime",
+    "DefWidget4Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=hoat-hinh&amp;label=Anime",
+    "DefWidget5Name": "KV-Netflix · Khoa Học Viễn Tưởng (Sci-Fi)",
+    "DefWidget5Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=khoa-hoc-vien-tuong&amp;label=Sci-Fi",
+    "DefMovieHubName": "Phim Lẻ 4K (Top Movies)",
+    "DefMovieHubContent": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=movies&amp;label=Top+Movies",
+    "DefMovieHub1Name": "Hành Động (Action)",
+    "DefMovieHub1Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=hanh-dong&amp;label=Action",
+    "DefMovieHub2Name": "Kinh Dị (Horror)",
+    "DefMovieHub2Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=kinh-di&amp;label=Horror",
+    "DefTVShowHubName": "Phim Bộ Mới (Featured Series)",
+    "DefTVShowHubContent": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=series&amp;label=Featured+Series",
+    "DefTVShowHub1Name": "Cổ Trang",
+    "DefTVShowHub1Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=co-trang&amp;label=Co+Trang",
+    "DefTVShowHub2Name": "Tình Cảm (Romance)",
+    "DefTVShowHub2Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=lang-man&amp;label=Romance",
+    "DefNewHubName": "Phim Mới Cập Nhật",
+    "DefNewHubContent": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=home&amp;label=New+Releases",
+    "DefNewHub1Name": "Phim Lẻ 4K",
+    "DefNewHub1Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=movies&amp;label=Top+Movies",
+    "DefNewHub2Name": "Phim Bộ Hot",
+    "DefNewHub2Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=series&amp;label=Featured+Series",
+    "DefNewHub3Name": "Hoạt Hình / Anime",
+    "DefNewHub3Content": "plugin://plugin.video.kvnetflix/?action=catalog&amp;category=hoat-hinh&amp;label=Anime",
+    "DefSomethingHubName": "KV-Netflix · Thể Loại",
+    "DefSomethingHubContent": "plugin://plugin.video.kvnetflix/?action=genres",
+}
+
 
 def is_old_signature_entry(name: str) -> bool:
     if not name.startswith("META-INF/"):
@@ -122,24 +170,35 @@ def is_old_signature_entry(name: str) -> bool:
     )
 
 
-def patch_addon_manifest(raw_xml: str) -> bytes:
-    if "plugin.video.kvnetflix" not in raw_xml:
-        if "</addons>" not in raw_xml:
-            raise RuntimeError("addon-manifest.xml missing </addons> tag")
-        raw_xml = raw_xml.replace(
-            "</addons>",
-            "  <addon>plugin.video.kvnetflix</addon>\n</addons>",
-            1,
-        )
+def patch_addon_manifest(raw_xml: str, extra_addons: list[str]) -> bytes:
+    if "</addons>" not in raw_xml:
+        raise RuntimeError("addon-manifest.xml missing </addons> tag")
+    existing = set(re.findall(r"<addon(?:\s[^>]*)?>([^<]+)</addon>", raw_xml))
+    to_add = [aid for aid in extra_addons if aid not in existing]
+    if to_add:
+        insert_block = "".join(f"  <addon>{aid}</addon>\n" for aid in to_add)
+        raw_xml = raw_xml.replace("</addons>", insert_block + "</addons>", 1)
     ET.fromstring(raw_xml)
     return raw_xml.encode("utf-8")
+
+
+def patch_settings_xml(raw_xml: str) -> bytes:
+    pattern = re.compile(
+        r'(<setting\s+id="lookandfeel\.skin"[^>]*>.*?<default>)skin\.estuary(</default>)',
+        re.S,
+    )
+    patched, count = pattern.subn(r"\1skin.bingie\2", raw_xml, count=1)
+    if count != 1:
+        raise RuntimeError("settings.xml: failed to replace lookandfeel.skin default")
+    ET.fromstring(patched)
+    return patched.encode("utf-8")
 
 
 def patch_home_xml(raw_xml: str) -> bytes:
     if 'id="4500"' not in raw_xml:
         anchor_group = '<control type="group" id="5000">'
         if anchor_group not in raw_xml:
-            raise RuntimeError("Home.xml missing <control type=\"group\" id=\"5000\">")
+            raise RuntimeError('Home.xml missing <control type="group" id="5000">')
         raw_xml = raw_xml.replace(
             anchor_group,
             KVNETFLIX_WIDGET_GROUP.lstrip("\t") + "\n\t\t\t\t" + anchor_group,
@@ -161,22 +220,136 @@ def patch_home_xml(raw_xml: str) -> bytes:
     return raw_xml.encode("utf-8")
 
 
-def main() -> int:
-    if len(sys.argv) != 4:
-        print(f"Usage: {sys.argv[0]} <input_stock_apk> <output_unsigned_apk> <addon_dir>", file=sys.stderr)
-        return 2
+def patch_bingie_file(rel_path: str, data: bytes) -> bytes:
+    if rel_path == "skin.bingie/1080i/IncludesDefaultSkinSettings.xml":
+        txt = data.decode("utf-8")
+        trailer_old = 'Skin.SetString(AutoYoutubeTrailer,true)'
+        if trailer_old not in txt:
+            raise RuntimeError(f"{rel_path} missing {trailer_old}")
+        txt = txt.replace(trailer_old, 'Skin.SetString(AutoYoutubeTrailer,false)', 1)
+        marker = '<onload condition="!Skin.HasSetting(HomeMenuDefaults46)">Skin.SetBool(HomeMenuDefaults46)</onload>'
+        if marker not in txt:
+            raise RuntimeError(f"{rel_path} missing HomeMenuDefaults46 marker")
+        startup_skip = (
+            '\t<onload condition="!Skin.HasSetting(HomeMenuDefaults46)">Skin.SetBool(BingieFirstStartupDone)</onload>\n'
+            '\t<onload condition="!Skin.HasSetting(HomeMenuDefaults46)">Skin.SetBool(BingieSecondStartupDone)</onload>\n'
+            f"\t{marker}"
+        )
+        txt = txt.replace(marker, startup_skip, 1)
+        ET.fromstring(txt)
+        return txt.encode("utf-8")
 
-    in_apk, out_apk, addon_dir = sys.argv[1], sys.argv[2], sys.argv[3]
-    if not os.path.isfile(in_apk):
-        raise FileNotFoundError(in_apk)
-    if not os.path.isdir(addon_dir):
-        raise FileNotFoundError(addon_dir)
+    if rel_path == "skin.bingie/1080i/Includes.xml":
+        txt = data.decode("utf-8")
+        pattern = re.compile(r'<expression name="IsFirstRun">.*?</expression>', re.S)
+        txt, count = pattern.subn('<expression name="IsFirstRun">false</expression>', txt, count=1)
+        if count != 1:
+            raise RuntimeError(f"{rel_path} missing IsFirstRun expression")
+        ET.fromstring(txt)
+        return txt.encode("utf-8")
+
+    if rel_path == "skin.bingie/1080i/IncludesVariables.xml":
+        txt = data.decode("utf-8")
+        pattern = re.compile(r'<variable name="StartUpWindow">.*?</variable>', re.S)
+        replacement = (
+            '<variable name="StartUpWindow">\n'
+            '        <value>$INFO[System.StartupWindow]</value>\n'
+            '    </variable>'
+        )
+        txt, count = pattern.subn(replacement, txt, count=1)
+        if count != 1:
+            raise RuntimeError(f"{rel_path} missing StartUpWindow variable")
+        ET.fromstring(txt)
+        return txt.encode("utf-8")
+
+    if rel_path == "skin.bingie/1080i/IncludesPaths.xml":
+        txt = data.decode("utf-8")
+        for var_name, val in BINGIE_PATH_OVERRIDES.items():
+            pattern = re.compile(rf'<variable name="{re.escape(var_name)}">.*?</variable>', re.S)
+            repl = (
+                f'<variable name="{var_name}">\n'
+                f'        <value>{val}</value>\n'
+                f'    </variable>'
+            )
+            txt, count = pattern.subn(repl, txt, count=1)
+            if count != 1:
+                raise RuntimeError(f"{rel_path} missing variable {var_name}")
+        ET.fromstring(txt)
+        return txt.encode("utf-8")
+
+    if rel_path == "skin.bingie/1080i/IncludesBingieSearch.xml":
+        txt = data.decode("utf-8")
+        for var_name in ("SearchTMDBAll", "SearchTMDBMovies"):
+            pattern = re.compile(rf'<variable name="{var_name}">.*?</variable>', re.S)
+            repl = (
+                f'<variable name="{var_name}">\n'
+                '        <value condition="!String.IsEmpty(Control.GetLabel(987)) + !String.IsEmpty(Skin.String(CustomSearchTerm))">'
+                'plugin://plugin.video.kvnetflix/?action=search&amp;q=</value>\n'
+                '    </variable>'
+            )
+            txt, count = pattern.subn(repl, txt, count=1)
+            if count != 1:
+                raise RuntimeError(f"{rel_path} missing variable {var_name}")
+        ET.fromstring(txt)
+        return txt.encode("utf-8")
+
+    if rel_path == "skin.bingie/shortcuts/mainmenu.DATA.xml":
+        txt = data.decode("utf-8")
+        home_marker = "<action>ActivateWindow(home,return)</action>\n\t</shortcut>"
+        kv_shortcut = (
+            "\t<!-- KV-Netflix Direct -->\n"
+            "\t<shortcut>\n"
+            "\t\t<label>KV-Netflix</label>\n"
+            "\t\t<label2 />\n"
+            "\t\t<icon>shortcuts/clapperboard.png</icon>\n"
+            "\t\t<thumb />\n"
+            "\t\t<action>ActivateWindow(Videos,plugin://plugin.video.kvnetflix/,return)</action>\n"
+            "\t</shortcut>"
+        )
+        if "plugin://plugin.video.kvnetflix/" not in txt:
+            if home_marker in txt:
+                txt = txt.replace(home_marker, f"{home_marker}\n\n{kv_shortcut}", 1)
+            else:
+                txt = txt.replace("</shortcuts>", f"{kv_shortcut}\n\n</shortcuts>", 1)
+        ET.fromstring(txt)
+        return txt.encode("utf-8")
+
+    return data
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Patch Kodi Android APK with KV-Netflix and optional Bingie skin.")
+    parser.add_argument("in_apk", help="Input stock Kodi APK path")
+    parser.add_argument("out_apk", help="Output unsigned APK path")
+    parser.add_argument("addon_dir", help="Path to plugin.video.kvnetflix directory")
+    parser.add_argument("--bingie-dir", default=None, help="Directory containing skin.bingie + dependency addons")
+    args = parser.parse_args()
+
+    if not os.path.isfile(args.in_apk):
+        raise FileNotFoundError(args.in_apk)
+    if not os.path.isdir(args.addon_dir):
+        raise FileNotFoundError(args.addon_dir)
+
+    bingie_addons: list[str] = []
+    bingie_prefixes: tuple[str, ...] = ()
+    if args.bingie_dir:
+        if not os.path.isdir(args.bingie_dir):
+            raise FileNotFoundError(args.bingie_dir)
+        bingie_addons = sorted(
+            d for d in os.listdir(args.bingie_dir)
+            if os.path.isfile(os.path.join(args.bingie_dir, d, "addon.xml"))
+        )
+        if "skin.bingie" not in bingie_addons:
+            raise RuntimeError(f"--bingie-dir {args.bingie_dir} does not contain skin.bingie")
+        bingie_prefixes = tuple(f"assets/addons/{aid}/" for aid in bingie_addons)
+
+    manifest_addons = ["plugin.video.kvnetflix"] + [a for a in bingie_addons if a != "plugin.video.kvnetflix"]
 
     ET.fromstring(NETFLIX_COLORS_XML)
     ET.fromstring(ADVANCED_SETTINGS_XML)
 
     seen_entries = set()
-    with zipfile.ZipFile(in_apk, "r") as zin, zipfile.ZipFile(out_apk, "w") as zout:
+    with zipfile.ZipFile(args.in_apk, "r") as zin, zipfile.ZipFile(args.out_apk, "w") as zout:
         has_adv = False
         for info in zin.infolist():
             name = info.filename
@@ -184,10 +357,14 @@ def main() -> int:
                 continue
             if name.startswith("assets/addons/plugin.video.kvnetflix/"):
                 continue
+            if bingie_prefixes and name.startswith(bingie_prefixes):
+                continue
 
             data = zin.read(name)
             if name == "assets/system/addon-manifest.xml":
-                data = patch_addon_manifest(data.decode("utf-8"))
+                data = patch_addon_manifest(data.decode("utf-8"), manifest_addons)
+            elif args.bingie_dir and name == "assets/system/settings/settings.xml":
+                data = patch_settings_xml(data.decode("utf-8"))
             elif name == "assets/addons/skin.estuary/colors/defaults.xml":
                 data = NETFLIX_COLORS_XML.encode("utf-8")
             elif name == "assets/addons/skin.estuary/xml/Home.xml":
@@ -209,18 +386,35 @@ def main() -> int:
                 compress_type=zipfile.ZIP_DEFLATED,
             )
 
-        for root, dirs, files in os.walk(addon_dir):
+        for root, dirs, files in os.walk(args.addon_dir):
             dirs.sort()
             files.sort()
             for fname in files:
                 full = os.path.join(root, fname)
-                rel = os.path.relpath(full, addon_dir).replace("\\", "/")
+                rel = os.path.relpath(full, args.addon_dir).replace("\\", "/")
                 arcname = f"assets/addons/plugin.video.kvnetflix/{rel}"
                 if arcname not in seen_entries:
                     with open(full, "rb") as f:
                         zout.writestr(arcname, f.read(), compress_type=zipfile.ZIP_DEFLATED)
+                    seen_entries.add(arcname)
 
-    print(f"Patched {in_apk} -> {out_apk} ({os.path.getsize(out_apk)} bytes)")
+        if args.bingie_dir:
+            for aid in bingie_addons:
+                aid_dir = os.path.join(args.bingie_dir, aid)
+                for root, dirs, files in os.walk(aid_dir):
+                    dirs.sort()
+                    files.sort()
+                    for fname in files:
+                        full = os.path.join(root, fname)
+                        rel_inside = os.path.relpath(full, args.bingie_dir).replace("\\", "/")
+                        arcname = f"assets/addons/{rel_inside}"
+                        if arcname not in seen_entries:
+                            with open(full, "rb") as f:
+                                data = patch_bingie_file(rel_inside, f.read())
+                            zout.writestr(arcname, data, compress_type=zipfile.ZIP_DEFLATED)
+                            seen_entries.add(arcname)
+
+    print(f"Patched {args.in_apk} -> {args.out_apk} ({os.path.getsize(args.out_apk)} bytes)")
     return 0
 
 
