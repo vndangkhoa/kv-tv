@@ -98,6 +98,7 @@ export default function App() {
     launchApp,
     uninstallApp,
     openUnknownSourcesSettings,
+    cleanTempApks,
   } = useTvBridge({ apps, onNotify: notify });
 
   useSpatialNav(isTvMode);
@@ -376,6 +377,14 @@ export default function App() {
         onInstallApp={installOrUpdateApp}
         onLaunchApp={(a) => launchApp(a.packageName)}
         onUninstallApp={uninstallApp}
+        onCleanTempApks={() => {
+          const removed = cleanTempApks();
+          notify(
+            removed > 0 ? tr(lang, 'cacheClearedToast') : tr(lang, 'cacheAlreadyCleanToast'),
+            removed > 0 ? 'success' : 'info'
+          );
+          return removed;
+        }}
         onCopy={handleCopy}
         onShowQr={(url, title) => setQrTarget({ url, title })}
       />

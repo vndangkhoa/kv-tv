@@ -119,6 +119,17 @@ export function useTvBridge({ apps, onNotify }: UseTvBridgeOptions) {
             ) as InstalledDetailsPayload;
             setCanInstallUnknown(scannedDetails.canRequestPackageInstalls !== false);
             if (scannedDetails.byId) {
+              const kodiModern = scannedDetails.byId['kodi-kv'];
+              if (
+                kodiModern &&
+                kodiModern.installed &&
+                kodiModern.installedVersionCode > 0 &&
+                kodiModern.installedVersionCode < 2000000 &&
+                !kodiModern.signatureMismatch
+              ) {
+                kodiModern.updateAvailable = false;
+                kodiModern.status = 'INSTALLED';
+              }
               setInstalledById(scannedDetails.byId);
             }
           } catch {
@@ -328,6 +339,16 @@ export function useTvBridge({ apps, onNotify }: UseTvBridgeOptions) {
     native?.openUnknownSourcesSettings?.();
   }, []);
 
+  const cleanTempApks = useCallback((): number => {
+    const native = getNativeBridge();
+    if (!native || typeof native.cleanTempApks !== 'function') return 0;
+    try {
+      return Number(native.cleanTempApks() || 0);
+    } catch {
+      return 0;
+    }
+  }, []);
+
   return {
     isNative,
     isTvMode,
@@ -344,5 +365,6 @@ export function useTvBridge({ apps, onNotify }: UseTvBridgeOptions) {
     launchApp,
     uninstallApp,
     openUnknownSourcesSettings,
+    cleanTempApks,
   };
 }

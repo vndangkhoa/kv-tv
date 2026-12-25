@@ -73,6 +73,7 @@ interface AppDetailDialogProps {
   onInstallApp: (app: AppItem) => void;
   onLaunchApp: (app: AppItem) => void;
   onUninstallApp: (pkg: string) => void;
+  onCleanTempApks?: () => number;
   onCopy: (val: string) => void;
   onShowQr: (url: string, title: string) => void;
 }
@@ -87,10 +88,48 @@ export function AppDetailDialog({
   onInstallApp,
   onLaunchApp,
   onUninstallApp,
+  onCleanTempApks,
   onCopy,
   onShowQr,
 }: AppDetailDialogProps) {
+  const [selectedVariantId, setSelectedVariantId] = useState<string>('');
+
+  useEffect(() => {
+    if (!app?.apkVariants || app.apkVariants.length === 0) {
+      setSelectedVariantId('');
+      return;
+    }
+    const preferred = app.apkVariants.find((v) => v.recommended) || app.apkVariants[0];
+    setSelectedVariantId(preferred?.id || '');
+  }, [app]);
+
   if (!app) return null;
+
+  const variants = app.apkVariants || [];
+  const activeVariant =
+    variants.find((v) => v.id === selectedVariantId) ||
+    variants.find((v) => v.recommended) ||
+    variants[0] ||
+    null;
+
+  const effectiveApp: AppItem = activeVariant
+    ? {
+        ...app,
+        name: activeVariant.recommended ? app.name : `${app.name} (${activeVariant.id})`,
+        version: activeVariant.version || app.version,
+        versionCode: activeVariant.versionCode || app.versionCode,
+        size: activeVariant.size || app.size,
+        fileSizeFormatted: activeVariant.size || app.fileSizeFormatted,
+        arch: activeVariant.arch || app.arch,
+        sha256: activeVariant.sha256 || app.sha256,
+        signingCertSha256: activeVariant.signingCertSha256 || app.signingCertSha256,
+        apkFileName: activeVariant.apkFileName || app.apkFileName,
+        apkDownloadUrl: activeVariant.apkDownloadUrl || app.apkDownloadUrl,
+        primaryApkUrl: activeVariant.primaryApkUrl || app.primaryApkUrl,
+        fallbackDownloadUrl: activeVariant.fallbackDownloadUrl || app.fallbackDownloadUrl,
+        backupApkUrl: activeVariant.backupApkUrl || app.backupApkUrl,
+      }
+    : app;
 
   const slug = resolveBrandSlug(app.id, app.iconType);
   const edition = pickLocalized(app as unknown as Record<string, unknown>, 'edition', lang);
@@ -102,7 +141,12 @@ export function AppDetailDialog({
     'presetFeatures',
     lang
   );
-  const downloadUrl = resolveAbsoluteUrl(getPrimaryDownloadPath(app));
+  const downloadUrl = resolveAbsoluteUrl(getPrimaryDownloadPath(effectiveApp));
+  const variantHint = activeVariant
+    ? lang === 'vi'
+      ? activeVariant.hint_vi || activeVariant.hint_en || ''
+      : activeVariant.hint_en || activeVariant.hint_vi || ''
+    : '';
 
   return (
     <NativeDialog isOpen={Boolean(app)} onClose={onClose}>
@@ -113,7 +157,7 @@ export function AppDetailDialog({
             <div className="tv-col" style={{ gap: 3 }}>
               <h2 style={{ margin: 0, fontSize: '1.35rem', letterSpacing: '-0.02em' }}>{app.name}</h2>
               <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                {edition} · v{app.version} ({app.fileSizeFormatted || app.size})
+                {edition} · v{effectiveApp.version} ({effectiveApp.fileSizeFormatted || effectiveApp.size})
               </span>
             </div>
           </div>
@@ -128,12 +172,12 @@ export function AppDetailDialog({
           </span>
           <span className="tv-chip tv-chip-mono">/{app.shortCode}</span>
           <span className="tv-chip">{app.minAndroid || 'Android TV'}</span>
-          <span className="tv-chip">{app.arch || 'Universal'}</span>
+          <span className="tv-chip">{effectiveApp.arch || 'Universal'}</span>
           {detail?.installed && (
             <span className={`tv-chip ${detail.updateAvailable ? 'tv-chip-warn' : 'tv-chip-ok'}`}>
               {detail.updateAvailable
-                ? `${tr(lang, 'statusUpdate')} (${detail.installedVersionName || detail.installedVersionCode} → ${app.version})`
-                : `${tr(lang, 'statusInstalled')} (${detail.installedVersionName || app.version})`}
+                ? `${tr(lang, 'statusUpdate')} (${detail.installedVersionName || detail.installedVersionCode} → ${effectiveApp.version})`
+                : `${tr(lang, 'statusInstalled')} (${detail.installedVersionName || effectiveApp.version})`}
             </span>
           )}
         </div>
@@ -142,11 +186,72 @@ export function AppDetailDialog({
       <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)' }}>{desc}</p>
 
       {notes && (
-        <div className={`tv-banner ${app.id === 'smarttube-tv' ? 'tv-banner-warn' : 'tv-banner-info'}`}>
+        <div
+          className={`tv-banner ${
+            app.id === 'smarttube-tv' || app.id === 'kodi-kv' || app.id === 'kodi-legacy'
+              ? 'tv-banner-warn'
+              : 'tv-banner-info'
+          }`}
+        >
           <div className="tv-banner-text">
-            <strong>{app.id === 'smarttube-tv' ? tr(lang, 'smartTubeNoteTitle') : tr(lang, 'btnGuide')}</strong>
+            <strong>
+              {app.id === 'smarttube-tv'
+                ? tr(lang, 'smartTubeNoteTitle')
+                : app.id === 'kodi-kv' || app.id === 'kodi-legacy'
+                  ? tr(lang, 'kodiNoteTitle')
+                  : tr(lang, 'btnGuide')}
+            </strong>
             <p>{notes}</p>
           </div>
+        </div>
+      )}
+
+      {variants.length > 1 && (
+        <div className="tv-surface-card" style={{ padding: 14, gap: 10 }}>
+          <strong style={{ fontSize: '0.8rem' }}>{tr(lang, 'variantSelectorTitle')}</strong>
+          <div className="tv-row-wrap">
+            {variants.map((v) => {
+              const isSelected = activeVariant?.id === v.id;
+              const label = lang === 'vi' ? v.label_vi : v.label_en;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`tv-btn tv-btn-sm ${isSelected ? 'tv-btn-primary' : 'tv-btn-glass'}`}
+                  onClick={() => setSelectedVariantId(v.id)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {variantHint && (
+            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              {variantHint}
+            </p>
+          )}
+          {isNative && (app.id === 'kodi-kv' || app.id === 'kodi-legacy') && (
+            <div className="tv-row-wrap">
+              {onCleanTempApks && (
+                <button
+                  type="button"
+                  className="tv-btn tv-btn-sm tv-btn-glass"
+                  onClick={() => onCleanTempApks()}
+                >
+                  <Delete size={14} />
+                  <span>{tr(lang, 'btnClearCache')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="tv-btn tv-btn-sm tv-btn-danger"
+                onClick={() => onUninstallApp(detail?.installedPackage || app.packageName)}
+              >
+                <Trash2 size={14} />
+                <span>{tr(lang, 'btnForceUninstallKodi')}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -179,7 +284,7 @@ export function AppDetailDialog({
           Package: <span className="tv-code-inline">{app.packageName}</span>
         </div>
         <div>
-          SHA-256: <span className="tv-code-inline">{app.sha256}</span>
+          SHA-256: <span className="tv-code-inline">{effectiveApp.sha256}</span>
         </div>
       </div>
 
@@ -193,7 +298,7 @@ export function AppDetailDialog({
               <span>{tr(lang, 'btnOpen')}</span>
             </button>
           ) : (
-            <button type="button" className="tv-btn tv-btn-accent" onClick={() => onInstallApp(app)}>
+            <button type="button" className="tv-btn tv-btn-accent" onClick={() => onInstallApp(effectiveApp)}>
               <ArrowDownToLine size={15} />
               <span>
                 {isNative
@@ -204,8 +309,8 @@ export function AppDetailDialog({
               </span>
             </button>
           )}
-          {app.backupApkUrl && !isNative && (
-            <a className="tv-btn tv-btn-glass" href={app.backupApkUrl} target="_blank" rel="noreferrer">
+          {effectiveApp.backupApkUrl && !isNative && (
+            <a className="tv-btn tv-btn-glass" href={effectiveApp.backupApkUrl} target="_blank" rel="noreferrer">
               <ExternalLink size={14} />
               <span>{tr(lang, 'btnBackupDownload')}</span>
             </a>
@@ -213,7 +318,7 @@ export function AppDetailDialog({
           <button
             type="button"
             className="tv-btn tv-btn-glass"
-            onClick={() => onShowQr(downloadUrl, `${app.name} v${app.version}`)}
+            onClick={() => onShowQr(downloadUrl, `${effectiveApp.name} v${effectiveApp.version}`)}
           >
             <QrCode size={14} />
             <span>{tr(lang, 'btnShowQr')}</span>
