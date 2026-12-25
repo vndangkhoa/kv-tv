@@ -1,27 +1,7 @@
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Divider } from '@astryxdesign/core/Divider';
-import { Grid } from '@astryxdesign/core/Grid';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Token } from '@astryxdesign/core/Token';
-import {
-  ArrowDownToLine,
-  ArrowUpCircle,
-  ExternalLink,
-  Info,
-  Play,
-  QrCode,
-  Search,
-  Sparkles,
-} from 'lucide-react';
-import { AppIconGlyph } from '../components/AppIconGlyph';
-import { DownloadProgressRow } from '../components/DownloadProgressRow';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpCircle, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
+import { TvBannerTile, TvLauncherTile } from '../components/TvAppTile';
+import { TvSpotlightHero } from '../components/TvSpotlightHero';
 import { CATEGORY_LABELS, pickLocalized, tr } from '../i18n';
 import type {
   AppItem,
@@ -40,6 +20,7 @@ interface StoreViewProps {
   onCategoryChange: (cat: string) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  searchFocusTick?: number;
   isNative: boolean;
   isTvMode: boolean;
   installedById: Record<string, InstalledAppDetail>;
@@ -53,6 +34,60 @@ interface StoreViewProps {
   onGoUpdates: () => void;
 }
 
+function ShelfSection({
+  title,
+  count,
+  lang,
+  isTvMode,
+  children,
+}: {
+  title: string;
+  count: number;
+  lang: Lang;
+  isTvMode: boolean;
+  children: React.ReactNode;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+
+  const scrollByDir = (dir: -1 | 1) => {
+    trackRef.current?.scrollBy({ left: dir * 600, behavior: 'smooth' });
+  };
+
+  return (
+    <section className="tv-section">
+      <div className="tv-section-head">
+        <div className="tv-section-title-group">
+          <h2 className="tv-section-title">{title}</h2>
+          <span className="tv-section-count">{count}</span>
+        </div>
+        {!isTvMode && (
+          <div className="tv-row tv-hide-mobile" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className="tv-icon-btn"
+              aria-label={tr(lang, 'btnScrollLeft')}
+              onClick={() => scrollByDir(-1)}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              className="tv-icon-btn"
+              aria-label={tr(lang, 'btnScrollRight')}
+              onClick={() => scrollByDir(1)}
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        )}
+      </div>
+      <div ref={trackRef} className="tv-shelf-track">
+        {children}
+      </div>
+    </section>
+  );
+}
+
 export function StoreView({
   lang,
   apps,
@@ -61,7 +96,9 @@ export function StoreView({
   onCategoryChange,
   searchQuery,
   onSearchChange,
+  searchFocusTick = 0,
   isNative,
+  isTvMode,
   installedById,
   progressById,
   selfUpdate,
@@ -72,321 +109,260 @@ export function StoreView({
   onOpenQr,
   onGoUpdates,
 }: StoreViewProps) {
-  const storeApp = apps.find((a) => a.id === 'kv-store');
-  const storeProgress = storeApp ? progressById[storeApp.id] : undefined;
+  const [spotlightId, setSpotlightId] = useState<string>('kv-store');
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (searchFocusTick > 0 && searchRef.current) {
+      searchRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      searchRef.current.focus();
+    }
+  }, [searchFocusTick]);
+
   const totalUpdates = updatesReport?.totalUpdates || 0;
 
-  const filteredApps = apps.filter((app) => {
-    const catMatch = selectedCategory === 'All' || app.category === selectedCategory;
-    if (!catMatch) return false;
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return [
-      app.name,
-      app.packageName,
-      app.shortCode,
-      app.aftvCode || '',
-      app.category,
-      pickLocalized(app as unknown as Record<string, unknown>, 'edition', lang),
-      pickLocalized(app as unknown as Record<string, unknown>, 'presetSummary', lang),
-    ]
-      .join(' ')
-      .toLowerCase()
-      .includes(q);
-  });
+  const featuredApps = useMemo(() => {
+    const picked = apps.filter((a) => a.featured);
+    return (picked.length > 0 ? picked : apps).slice(0, 6);
+  }, [apps]);
+
+  const spotlightApp = useMemo(() => {
+    return apps.find((a) => a.id === spotlightId) || featuredApps[0] || apps[0] || null;
+  }, [apps, featuredApps, spotlightId]);
+
+  const filteredApps = useMemo(() => {
+    return apps.filter((app) => {
+      if (selectedCategory !== 'All' && app.category !== selectedCategory) return false;
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return [
+        app.name,
+        app.packageName,
+        app.shortCode,
+        app.aftvCode || '',
+        app.category,
+        pickLocalized(app as unknown as Record<string, unknown>, 'edition', lang),
+        pickLocalized(app as unknown as Record<string, unknown>, 'presetSummary', lang),
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [apps, lang, searchQuery, selectedCategory]);
+
+  const showShelves = selectedCategory === 'All' && !searchQuery.trim();
+
+  const mediaApps = useMemo(
+    () =>
+      apps.filter(
+        (a) =>
+          a.id !== 'kv-store' &&
+          (a.category === 'Media Center' ||
+            a.category === 'Streaming' ||
+            a.category === 'Originals & Cinema')
+      ),
+    [apps]
+  );
+
+  const videoAndStoreApps = useMemo(
+    () => apps.filter((a) => a.category === 'Video & Music' || a.id === 'kv-store'),
+    [apps]
+  );
 
   return (
-    <VStack gap={5} align="stretch">
+    <>
       {(selfUpdate?.updateAvailable || totalUpdates > 0) && (
-        <Banner
-          status="warning"
-          title={
-            selfUpdate?.updateAvailable
-              ? `${tr(lang, 'updateBannerSelfTitle')} (v${selfUpdate.latestVersionName})`
-              : `${tr(lang, 'updateBannerAppsTitle')} (${totalUpdates})`
-          }
-          description={
-            selfUpdate?.updateAvailable
-              ? lang === 'vi'
-                ? 'Nhấn để nâng cấp KV-Store TV lên phiên bản mới nhất với giao diện Astryx và Trung tâm Cập nhật.'
-                : 'Upgrade KV-Store TV in place to get the latest Astryx UI and built-in Updates Center.'
-              : lang === 'vi'
-                ? 'Đã phát hiện bản mới hoặc bản chính thức mới cho ứng dụng đã cài trên TV.'
-                : 'Newer versions or official signed builds are ready for apps installed on this TV.'
-          }
-          endContent={
-            <Button
-              label={tr(lang, 'updateBannerBtn')}
-              variant="primary"
-              size="sm"
-              icon={<ArrowUpCircle size={15} />}
-              onClick={onGoUpdates}
-            />
-          }
+        <div className="tv-banner tv-banner-warn">
+          <div className="tv-banner-text">
+            <strong>
+              {selfUpdate?.updateAvailable
+                ? `${tr(lang, 'updateBannerSelfTitle')} (v${selfUpdate.latestVersionName})`
+                : `${tr(lang, 'updateBannerAppsTitle')} (${totalUpdates})`}
+            </strong>
+            <p>
+              {selfUpdate?.updateAvailable
+                ? lang === 'vi'
+                  ? 'Nhấn để nâng cấp KV-Store TV lên phiên bản mới nhất.'
+                  : 'Upgrade KV-Store TV in place to the latest release.'
+                : lang === 'vi'
+                  ? 'Đã phát hiện bản mới cho ứng dụng đã cài trên TV.'
+                  : 'Newer versions are available for apps installed on this TV.'}
+            </p>
+          </div>
+          <button type="button" className="tv-btn tv-btn-sm tv-btn-primary" onClick={onGoUpdates}>
+            <ArrowUpCircle size={15} />
+            <span>{tr(lang, 'updateBannerBtn')}</span>
+          </button>
+        </div>
+      )}
+
+      {spotlightApp && (
+        <TvSpotlightHero
+          lang={lang}
+          app={spotlightApp}
+          featuredApps={featuredApps}
+          onSelectSpotlight={(a) => setSpotlightId(a.id)}
+          isNative={isNative}
+          isTvMode={isTvMode}
+          detail={installedById[spotlightApp.id]}
+          progress={progressById[spotlightApp.id]}
+          selfUpdate={selfUpdate}
+          onInstallApp={onInstallApp}
+          onLaunchApp={onLaunchApp}
+          onOpenDetails={onOpenDetails}
+          onOpenQr={onOpenQr}
         />
       )}
 
-      {storeApp && (
-        <Card padding={5} className="kvtv-hero-card">
-          <HStack gap={5} wrap="wrap" align="center" justify="between">
-            <HStack gap={4} align="center" wrap="nowrap">
-              <AppIconGlyph id={storeApp.id} iconType={storeApp.iconType} size="lg" />
-              <VStack gap={1}>
-                <HStack gap={2} align="center" wrap="wrap">
-                  <Badge
-                    label={`v${storeApp.version}`}
-                    variant="red"
-                  />
-                  <Token label={`AFTV ${storeApp.aftvCode || '2179554'}`} size="sm" />
-                  <Token label={`/${storeApp.shortCode}`} size="sm" />
-                </HStack>
-                <Heading level={2}>{tr(lang, 'heroTitle')}</Heading>
-                <Text size="sm" color="secondary" maxLines={2}>
-                  {tr(lang, 'heroDesc')}
-                </Text>
-              </VStack>
-            </HStack>
-
-            <HStack gap={2} wrap="wrap" align="center">
-              {storeProgress ? (
-                <DownloadProgressRow lang={lang} progress={storeProgress} />
-              ) : (
-                <>
-                  <Button
-                    label={
-                      isNative
-                        ? selfUpdate?.updateAvailable
-                          ? `${tr(lang, 'btnUpdate')} v${storeApp.version}`
-                          : tr(lang, 'btnOpen')
-                        : tr(lang, 'heroActionDownload')
-                    }
-                    variant="primary"
-                    size="md"
-                    icon={
-                      selfUpdate?.updateAvailable ? (
-                        <ArrowUpCircle size={16} />
-                      ) : (
-                        <ArrowDownToLine size={16} />
-                      )
-                    }
-                    onClick={() =>
-                      selfUpdate?.updateAvailable || !isNative
-                        ? onInstallApp(storeApp)
-                        : onOpenDetails(storeApp)
-                    }
-                  />
-                  <Button
-                    label={tr(lang, 'heroActionDetails')}
-                    variant="secondary"
-                    size="md"
-                    icon={<Info size={16} />}
-                    onClick={() => onOpenDetails(storeApp)}
-                  />
-                  <Button
-                    label={tr(lang, 'btnShowQr')}
-                    variant="ghost"
-                    size="md"
-                    icon={<QrCode size={16} />}
-                    onClick={() => onOpenQr(storeApp)}
-                  />
-                </>
-              )}
-            </HStack>
-          </HStack>
-        </Card>
+      {showShelves && apps.length > 0 && (
+        <ShelfSection
+          title={tr(lang, 'shelfLauncherTitle')}
+          count={apps.length}
+          lang={lang}
+          isTvMode={isTvMode}
+        >
+          {apps.map((app) => (
+            <TvLauncherTile
+              key={app.id}
+              lang={lang}
+              app={app}
+              isActive={spotlightApp?.id === app.id}
+              isNative={isNative}
+              detail={installedById[app.id]}
+              onSpotlight={(a) => setSpotlightId(a.id)}
+              onOpen={onOpenDetails}
+            />
+          ))}
+        </ShelfSection>
       )}
 
-      <Card padding={4} variant="muted">
-        <VStack gap={3} align="stretch">
-          <HStack gap={3} wrap="wrap" align="center" justify="between">
-            <TextInput
-              label={tr(lang, 'searchLabel')}
-              isLabelHidden
-              value={searchQuery}
-              onChange={onSearchChange}
-              placeholder={tr(lang, 'searchPlaceholder')}
-              startIcon={<Search size={16} />}
-              hasClear
-              width="min(100%, 400px)"
-            />
-            <Text size="xsm" color="secondary">
-              {filteredApps.length} / {apps.length}{' '}
-              {lang === 'vi' ? 'ứng dụng' : 'apps'}
-            </Text>
-          </HStack>
-
-          <HStack isScrollable className="kvtv-segment-strip">
-            <SegmentedControl
-              label={tr(lang, 'categoryLabel')}
-              value={selectedCategory}
-              onChange={onCategoryChange}
-              size="sm"
+      <div className="tv-filter-bar">
+        <div className="tv-filter-pills" role="tablist" aria-label={tr(lang, 'categoryLabel')}>
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              role="tab"
+              aria-selected={selectedCategory === cat}
+              className={`tv-filter-pill ${selectedCategory === cat ? 'is-active' : ''}`}
+              onClick={() => onCategoryChange(cat)}
             >
-              {categories.map((cat) => (
-                <SegmentedControlItem
-                  key={cat}
-                  value={cat}
-                  label={CATEGORY_LABELS[lang]?.[cat] || cat}
-                />
-              ))}
-            </SegmentedControl>
-          </HStack>
-        </VStack>
-      </Card>
+              {CATEGORY_LABELS[lang]?.[cat] || cat}
+            </button>
+          ))}
+        </div>
+
+        <div className="tv-search-wrap">
+          <div className="tv-search">
+            <span className="tv-search-icon">
+              <Search size={15} />
+            </span>
+            <input
+              ref={searchRef}
+              type="text"
+              className="tv-search-input"
+              aria-label={tr(lang, 'searchLabel')}
+              placeholder={tr(lang, 'searchPlaceholder')}
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="tv-search-clear"
+                aria-label="Clear search"
+                onClick={() => onSearchChange('')}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+          <span className="tv-section-count tv-hide-mobile" style={{ whiteSpace: 'nowrap' }}>
+            {filteredApps.length} / {apps.length}
+          </span>
+        </div>
+      </div>
 
       {filteredApps.length === 0 ? (
-        <Card padding={6}>
-          <VStack gap={2} align="center">
-            <Heading level={3}>{tr(lang, 'noAppsFound')}</Heading>
-            <Button
-              label={lang === 'vi' ? 'Đặt lại bộ lọc' : 'Reset filters'}
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                onSearchChange('');
-                onCategoryChange('All');
-              }}
-            />
-          </VStack>
-        </Card>
+        <div className="tv-surface-card" style={{ alignItems: 'center', padding: 40, textAlign: 'center' }}>
+          <h3 style={{ margin: 0 }}>{tr(lang, 'noAppsFound')}</h3>
+          <button
+            type="button"
+            className="tv-btn tv-btn-sm tv-btn-glass"
+            onClick={() => {
+              onSearchChange('');
+              onCategoryChange('All');
+            }}
+          >
+            {lang === 'vi' ? 'Đặt lại bộ lọc' : 'Reset filters'}
+          </button>
+        </div>
+      ) : showShelves ? (
+        <>
+          <ShelfSection
+            title={tr(lang, 'shelfMediaTitle')}
+            count={mediaApps.length}
+            lang={lang}
+            isTvMode={isTvMode}
+          >
+            {mediaApps.map((app) => (
+              <TvBannerTile
+                key={app.id}
+                lang={lang}
+                app={app}
+                inShelf
+                isNative={isNative}
+                detail={installedById[app.id]}
+                progress={progressById[app.id]}
+                onSpotlight={(a) => setSpotlightId(a.id)}
+                onInstallApp={onInstallApp}
+                onLaunchApp={onLaunchApp}
+                onOpenDetails={onOpenDetails}
+              />
+            ))}
+          </ShelfSection>
+
+          <ShelfSection
+            title={tr(lang, 'shelfVideoTitle')}
+            count={videoAndStoreApps.length}
+            lang={lang}
+            isTvMode={isTvMode}
+          >
+            {videoAndStoreApps.map((app) => (
+              <TvBannerTile
+                key={app.id}
+                lang={lang}
+                app={app}
+                inShelf
+                isNative={isNative}
+                detail={installedById[app.id]}
+                progress={progressById[app.id]}
+                onSpotlight={(a) => setSpotlightId(a.id)}
+                onInstallApp={onInstallApp}
+                onLaunchApp={onLaunchApp}
+                onOpenDetails={onOpenDetails}
+              />
+            ))}
+          </ShelfSection>
+        </>
       ) : (
-        <Grid columns={{ minWidth: 310, repeat: 'fit' }} gap={4}>
-          {filteredApps.map((app) => {
-            const detail = installedById[app.id];
-            const progress = progressById[app.id];
-            const installed = Boolean(detail?.installed);
-            const needsUpdate = Boolean(detail?.updateAvailable);
-            const sigSwap = Boolean(detail?.signatureMismatch);
-
-            const editionText = pickLocalized(
-              app as unknown as Record<string, unknown>,
-              'edition',
-              lang
-            );
-            const summaryText = pickLocalized(
-              app as unknown as Record<string, unknown>,
-              'presetSummary',
-              lang
-            );
-
-            return (
-              <Card key={app.id} padding={4} className="kvtv-app-card">
-                <VStack gap={3} align="stretch" height="100%" justify="between">
-                  <VStack gap={3} align="stretch">
-                    <HStack gap={3} align="start" justify="between">
-                      <HStack gap={3} align="center">
-                        <AppIconGlyph id={app.id} iconType={app.iconType} />
-                        <VStack gap={0}>
-                          <Heading level={4}>{app.name}</Heading>
-                          <Text size="xsm" color="secondary" maxLines={1}>
-                            {editionText}
-                          </Text>
-                        </VStack>
-                      </HStack>
-
-                      {isNative && (
-                        needsUpdate ? (
-                          <Badge label={tr(lang, 'statusUpdate')} variant="warning" />
-                        ) : installed ? (
-                          <StatusDot variant="success" label={tr(lang, 'statusInstalled')} />
-                        ) : null
-                      )}
-                    </HStack>
-
-                    <Text size="sm" color="secondary" maxLines={2}>
-                      {summaryText}
-                    </Text>
-
-                    <HStack gap={2} wrap="wrap" align="center">
-                      <Token label={`v${app.version}`} size="sm" />
-                      <Token label={app.fileSizeFormatted || app.size} size="sm" />
-                      {app.aftvCode ? (
-                        <Token
-                          label={`AFTV ${app.aftvCode}`}
-                          size="sm"
-                          icon={<Sparkles size={12} />}
-                        />
-                      ) : (
-                        <Token label={`/${app.shortCode}`} size="sm" />
-                      )}
-                    </HStack>
-
-                    {sigSwap && (
-                      <Text size="xsm" color="accent">
-                        {tr(lang, 'statusSignatureSwap')}
-                      </Text>
-                    )}
-                  </VStack>
-
-                  <VStack gap={3} align="stretch">
-                    <Divider />
-                    {progress ? (
-                      <DownloadProgressRow lang={lang} progress={progress} />
-                    ) : (
-                      <HStack gap={2} wrap="wrap" align="center" justify="between">
-                        <HStack gap={2} wrap="wrap">
-                          {isNative ? (
-                            installed && !needsUpdate ? (
-                              <Button
-                                label={tr(lang, 'btnOpen')}
-                                variant="primary"
-                                size="sm"
-                                icon={<Play size={14} />}
-                                onClick={() => onLaunchApp(app)}
-                              />
-                            ) : (
-                              <Button
-                                label={needsUpdate ? tr(lang, 'btnUpdate') : tr(lang, 'btnInstall')}
-                                variant="primary"
-                                size="sm"
-                                icon={
-                                  needsUpdate ? (
-                                    <ArrowUpCircle size={14} />
-                                  ) : (
-                                    <ArrowDownToLine size={14} />
-                                  )
-                                }
-                                onClick={() => onInstallApp(app)}
-                              />
-                            )
-                          ) : (
-                            <Button
-                              label={tr(lang, 'btnDownloadApk')}
-                              variant="primary"
-                              size="sm"
-                              icon={<ArrowDownToLine size={14} />}
-                              onClick={() => onInstallApp(app)}
-                            />
-                          )}
-
-                          <Button
-                            label={tr(lang, 'btnDetails')}
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => onOpenDetails(app)}
-                          />
-                        </HStack>
-
-                        {app.presetUrl && !isNative && (
-                          <Button
-                            label="Preset"
-                            variant="ghost"
-                            size="sm"
-                            icon={<ExternalLink size={14} />}
-                            href={app.presetUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                          />
-                        )}
-                      </HStack>
-                    )}
-                  </VStack>
-                </VStack>
-              </Card>
-            );
-          })}
-        </Grid>
+        <div className="tv-grid">
+          {filteredApps.map((app) => (
+            <TvBannerTile
+              key={app.id}
+              lang={lang}
+              app={app}
+              isNative={isNative}
+              detail={installedById[app.id]}
+              progress={progressById[app.id]}
+              onSpotlight={(a) => setSpotlightId(a.id)}
+              onInstallApp={onInstallApp}
+              onLaunchApp={onLaunchApp}
+              onOpenDetails={onOpenDetails}
+            />
+          ))}
+        </div>
       )}
-    </VStack>
+    </>
   );
 }

@@ -1,19 +1,4 @@
-import { useEffect, useState } from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Center } from '@astryxdesign/core/Center';
-import { Code } from '@astryxdesign/core/Code';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Divider } from '@astryxdesign/core/Divider';
-import { Grid } from '@astryxdesign/core/Grid';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Token } from '@astryxdesign/core/Token';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   CheckCircle2,
@@ -23,10 +8,9 @@ import {
   Play,
   QrCode,
   Trash2,
+  X,
 } from 'lucide-react';
 import { fetchQrSvg, getPrimaryDownloadPath, resolveAbsoluteUrl } from '../api/client';
-import { AppIconGlyph } from './AppIconGlyph';
-import { DownloadProgressRow } from './DownloadProgressRow';
 import { pickLocalized, pickLocalizedList, tr } from '../i18n';
 import type {
   AppItem,
@@ -34,6 +18,50 @@ import type {
   InstalledAppDetail,
   Lang,
 } from '../types';
+import { AppLogo, resolveBrandSlug } from './AppLogo';
+import { DownloadProgressRow } from './DownloadProgressRow';
+
+function NativeDialog({
+  isOpen,
+  onClose,
+  small = false,
+  children,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  small?: boolean;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (isOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!isOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  return (
+    <dialog
+      ref={ref}
+      className={`tv-dialog ${small ? 'tv-dialog-sm' : ''}`}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
+    >
+      <div className="tv-dialog-sheet">{children}</div>
+    </dialog>
+  );
+}
 
 interface AppDetailDialogProps {
   lang: Lang;
@@ -64,6 +92,7 @@ export function AppDetailDialog({
 }: AppDetailDialogProps) {
   if (!app) return null;
 
+  const slug = resolveBrandSlug(app.id, app.iconType);
   const edition = pickLocalized(app as unknown as Record<string, unknown>, 'edition', lang);
   const desc = pickLocalized(app as unknown as Record<string, unknown>, 'description', lang);
   const changelog = pickLocalized(app as unknown as Record<string, unknown>, 'changelog', lang);
@@ -76,159 +105,142 @@ export function AppDetailDialog({
   const downloadUrl = resolveAbsoluteUrl(getPrimaryDownloadPath(app));
 
   return (
-    <Dialog
-      isOpen={Boolean(app)}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      width={680}
-      maxHeight="88vh"
-      padding={5}
-      purpose="info"
-    >
-      <VStack gap={4} align="stretch">
-        <DialogHeader
-          title={app.name}
-          subtitle={`${edition} · v${app.version} (${app.fileSizeFormatted || app.size})`}
-          startContent={<AppIconGlyph id={app.id} iconType={app.iconType} />}
-          onOpenChange={(open) => {
-            if (!open) onClose();
-          }}
-        />
+    <NativeDialog isOpen={Boolean(app)} onClose={onClose}>
+      <div className={`tv-dialog-hero brand-${slug}`}>
+        <div className="tv-row-between" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+          <div className="tv-row" style={{ gap: 16 }}>
+            <AppLogo id={app.id} iconType={app.iconType} size="lg" />
+            <div className="tv-col" style={{ gap: 3 }}>
+              <h2 style={{ margin: 0, fontSize: '1.35rem', letterSpacing: '-0.02em' }}>{app.name}</h2>
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                {edition} · v{app.version} ({app.fileSizeFormatted || app.size})
+              </span>
+            </div>
+          </div>
+          <button type="button" className="tv-icon-btn" aria-label={tr(lang, 'btnClose')} onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
 
-        <HStack gap={2} wrap="wrap" align="center">
-          <Badge label={`AFTV ${app.aftvCode || app.shortCode}`} variant="red" />
-          <Token label={`/${app.shortCode}`} size="sm" />
-          <Token label={app.minAndroid || 'Android TV'} size="sm" />
-          <Token label={app.arch || 'Universal'} size="sm" />
+        <div className="tv-row-wrap">
+          <span className="tv-chip tv-chip-accent tv-chip-mono">
+            AFTV {app.aftvCode || app.shortCode}
+          </span>
+          <span className="tv-chip tv-chip-mono">/{app.shortCode}</span>
+          <span className="tv-chip">{app.minAndroid || 'Android TV'}</span>
+          <span className="tv-chip">{app.arch || 'Universal'}</span>
           {detail?.installed && (
-            <Badge
-              label={
-                detail.updateAvailable
-                  ? `${tr(lang, 'statusUpdate')} (${detail.installedVersionName || detail.installedVersionCode} -> ${app.version})`
-                  : `${tr(lang, 'statusInstalled')} (${detail.installedVersionName || app.version})`
-              }
-              variant={detail.updateAvailable ? 'warning' : 'success'}
-            />
+            <span className={`tv-chip ${detail.updateAvailable ? 'tv-chip-warn' : 'tv-chip-ok'}`}>
+              {detail.updateAvailable
+                ? `${tr(lang, 'statusUpdate')} (${detail.installedVersionName || detail.installedVersionCode} → ${app.version})`
+                : `${tr(lang, 'statusInstalled')} (${detail.installedVersionName || app.version})`}
+            </span>
           )}
-        </HStack>
+        </div>
+      </div>
 
-        <Text size="sm" color="secondary">
-          {desc}
-        </Text>
+      <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)' }}>{desc}</p>
 
-        {notes && (
-          <Banner
-            status={app.id === 'smarttube-tv' ? 'warning' : 'info'}
-            title={app.id === 'smarttube-tv' ? tr(lang, 'smartTubeNoteTitle') : tr(lang, 'btnGuide')}
-            description={notes}
-          />
-        )}
+      {notes && (
+        <div className={`tv-banner ${app.id === 'smarttube-tv' ? 'tv-banner-warn' : 'tv-banner-info'}`}>
+          <div className="tv-banner-text">
+            <strong>{app.id === 'smarttube-tv' ? tr(lang, 'smartTubeNoteTitle') : tr(lang, 'btnGuide')}</strong>
+            <p>{notes}</p>
+          </div>
+        </div>
+      )}
 
-        {changelog && (
-          <Card padding={3} variant="muted">
-            <VStack gap={1} align="stretch">
-              <Text size="xsm" weight="semibold">
-                {tr(lang, 'whatsNewTitle')} (v{app.version})
-              </Text>
-              <Text size="xsm" color="secondary" wordBreak="break-word">
-                {changelog}
-              </Text>
-            </VStack>
-          </Card>
-        )}
+      {changelog && (
+        <div className="tv-surface-card" style={{ padding: 14, gap: 6 }}>
+          <strong style={{ fontSize: '0.8rem' }}>
+            {tr(lang, 'whatsNewTitle')} (v{app.version})
+          </strong>
+          <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)', whiteSpace: 'pre-line' }}>
+            {changelog}
+          </p>
+        </div>
+      )}
 
-        {features.length > 0 && (
-          <List>
-            {features.map((f, idx) => (
-              <ListItem key={idx} label={f} startContent={<CheckCircle2 size={15} />} />
-            ))}
-          </List>
-        )}
+      {features.length > 0 && (
+        <ul className="tv-feature-list">
+          {features.map((f, idx) => (
+            <li key={idx}>
+              <CheckCircle2 size={15} />
+              <span>{f}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
-        <Divider />
+      <div className="tv-divider" />
 
-        <VStack gap={1} align="stretch">
-          <Text size="xsm" color="secondary">
-            Package: <Code>{app.packageName}</Code>
-          </Text>
-          <Text size="xsm" color="secondary" wordBreak="break-all">
-            SHA-256: <Code>{app.sha256}</Code>
-          </Text>
-        </VStack>
+      <div className="tv-col" style={{ gap: 6, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+        <div>
+          Package: <span className="tv-code-inline">{app.packageName}</span>
+        </div>
+        <div>
+          SHA-256: <span className="tv-code-inline">{app.sha256}</span>
+        </div>
+      </div>
 
-        {progress && <DownloadProgressRow lang={lang} progress={progress} />}
+      {progress && <DownloadProgressRow lang={lang} progress={progress} />}
 
-        <HStack gap={2} wrap="wrap" justify="between" align="center">
-          <HStack gap={2} wrap="wrap">
-            {isNative && detail?.installed && !detail?.updateAvailable ? (
-              <Button
-                label={tr(lang, 'btnOpen')}
-                variant="primary"
-                size="md"
-                icon={<Play size={16} />}
-                onClick={() => onLaunchApp(app)}
-              />
-            ) : (
-              <Button
-                label={
-                  isNative
-                    ? detail?.updateAvailable
-                      ? tr(lang, 'btnUpdate')
-                      : tr(lang, 'btnInstall')
-                    : tr(lang, 'btnDownloadApk')
-                }
-                variant="primary"
-                size="md"
-                icon={<ArrowDownToLine size={16} />}
-                onClick={() => onInstallApp(app)}
-              />
-            )}
+      <div className="tv-row-between">
+        <div className="tv-row-wrap">
+          {isNative && detail?.installed && !detail?.updateAvailable ? (
+            <button type="button" className="tv-btn tv-btn-accent" onClick={() => onLaunchApp(app)}>
+              <Play size={15} />
+              <span>{tr(lang, 'btnOpen')}</span>
+            </button>
+          ) : (
+            <button type="button" className="tv-btn tv-btn-accent" onClick={() => onInstallApp(app)}>
+              <ArrowDownToLine size={15} />
+              <span>
+                {isNative
+                  ? detail?.updateAvailable
+                    ? tr(lang, 'btnUpdate')
+                    : tr(lang, 'btnInstall')
+                  : tr(lang, 'btnDownloadApk')}
+              </span>
+            </button>
+          )}
+          {app.backupApkUrl && !isNative && (
+            <a className="tv-btn tv-btn-glass" href={app.backupApkUrl} target="_blank" rel="noreferrer">
+              <ExternalLink size={14} />
+              <span>{tr(lang, 'btnBackupDownload')}</span>
+            </a>
+          )}
+          <button
+            type="button"
+            className="tv-btn tv-btn-glass"
+            onClick={() => onShowQr(downloadUrl, `${app.name} v${app.version}`)}
+          >
+            <QrCode size={14} />
+            <span>{tr(lang, 'btnShowQr')}</span>
+          </button>
+          <button type="button" className="tv-btn tv-btn-ghost" onClick={() => onCopy(downloadUrl)}>
+            <Copy size={14} />
+            <span>{tr(lang, 'btnCopyUrl')}</span>
+          </button>
+        </div>
 
-            {app.backupApkUrl && !isNative && (
-              <Button
-                label={tr(lang, 'btnBackupDownload')}
-                variant="secondary"
-                size="md"
-                icon={<ExternalLink size={15} />}
-                href={app.backupApkUrl}
-                target="_blank"
-                rel="noreferrer"
-              />
-            )}
-
-            <Button
-              label={tr(lang, 'btnShowQr')}
-              variant="secondary"
-              size="md"
-              icon={<QrCode size={15} />}
-              onClick={() => onShowQr(downloadUrl, `${app.name} v${app.version}`)}
-            />
-
-            <Button
-              label={tr(lang, 'btnCopyUrl')}
-              variant="ghost"
-              size="md"
-              icon={<Copy size={15} />}
-              onClick={() => onCopy(downloadUrl)}
-            />
-          </HStack>
-
-          <HStack gap={2}>
-            {isNative && detail?.installed && (
-              <Button
-                label={tr(lang, 'btnUninstall')}
-                variant="destructive"
-                size="md"
-                icon={<Trash2 size={15} />}
-                onClick={() => onUninstallApp(detail.installedPackage || app.packageName)}
-              />
-            )}
-            <Button label={tr(lang, 'btnClose')} variant="ghost" size="md" onClick={onClose} />
-          </HStack>
-        </HStack>
-      </VStack>
-    </Dialog>
+        <div className="tv-row-wrap">
+          {isNative && detail?.installed && (
+            <button
+              type="button"
+              className="tv-btn tv-btn-danger"
+              onClick={() => onUninstallApp(detail.installedPackage || app.packageName)}
+            >
+              <Trash2 size={14} />
+              <span>{tr(lang, 'btnUninstall')}</span>
+            </button>
+          )}
+          <button type="button" className="tv-btn tv-btn-ghost" onClick={onClose}>
+            {tr(lang, 'btnClose')}
+          </button>
+        </div>
+      </div>
+    </NativeDialog>
   );
 }
 
@@ -248,99 +260,91 @@ export function DialerDialog({
   onSelectApp,
 }: DialerDialogProps) {
   const [code, setCode] = useState('88');
-
   const matched = apps.find(
     (a) =>
       a.shortCode === code ||
       a.aftvCode === code ||
       a.ultraShortPath?.endsWith(`/${code}`)
   );
-
   const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '<-'];
 
   return (
-    <Dialog
-      isOpen={isOpen}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      width={460}
-      padding={5}
-      purpose="form"
-    >
-      <VStack gap={4} align="stretch">
-        <DialogHeader
-          title={tr(lang, 'dialerTitle')}
-          subtitle={tr(lang, 'dialerSubtitle')}
-          onOpenChange={(open) => {
-            if (!open) onClose();
-          }}
-        />
+    <NativeDialog isOpen={isOpen} onClose={onClose} small>
+      <div className="tv-row-between" style={{ flexWrap: 'nowrap' }}>
+        <div className="tv-col" style={{ gap: 2 }}>
+          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{tr(lang, 'dialerTitle')}</h2>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            {tr(lang, 'dialerSubtitle')}
+          </span>
+        </div>
+        <button type="button" className="tv-icon-btn" aria-label={tr(lang, 'btnClose')} onClick={onClose}>
+          <X size={16} />
+        </button>
+      </div>
 
-        <TextInput
-          label="Downloader Code"
-          isLabelHidden
-          value={code}
-          onChange={setCode}
-          placeholder="88000 / 2179554"
-          hasClear
-          onEnter={() => {
-            if (matched) {
-              onSelectApp(matched);
+      <input
+        type="text"
+        className="tv-search-input"
+        style={{ paddingLeft: 16, fontSize: '1.1rem', fontFamily: 'var(--font-mono)', height: 46 }}
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        placeholder="88000 / 2179554"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && matched) {
+            onSelectApp(matched);
+            onClose();
+          }
+        }}
+      />
+
+      <div className="tv-dialer-grid">
+        {digits.map((d) => (
+          <button
+            key={d}
+            type="button"
+            className="tv-dialer-key"
+            onClick={() => {
+              if (d === 'C') setCode('');
+              else if (d === '<-') setCode((p) => p.slice(0, -1));
+              else setCode((p) => (p.length < 8 ? `${p}${d}` : p));
+            }}
+          >
+            {d === '<-' ? <Delete size={17} /> : d}
+          </button>
+        ))}
+      </div>
+
+      <div className="tv-row-wrap">
+        {apps.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            className="tv-chip tv-chip-mono"
+            style={{ cursor: 'pointer', height: 28 }}
+            onClick={() => {
+              setCode(a.shortCode);
+              onSelectApp(a);
               onClose();
-            }
-          }}
-        />
+            }}
+          >
+            {a.shortCode} · {a.name.replace(/\s*\(.*?\)\s*/g, '').trim()}
+          </button>
+        ))}
+      </div>
 
-        <Grid columns={3} gap={2}>
-          {digits.map((d) => (
-            <Button
-              key={d}
-              label={d === '<-' ? 'Del' : d}
-              variant="secondary"
-              size="lg"
-              icon={d === '<-' ? <Delete size={15} /> : undefined}
-              onClick={() => {
-                if (d === 'C') setCode('');
-                else if (d === '<-') setCode((p) => p.slice(0, -1));
-                else setCode((p) => (p.length < 8 ? `${p}${d}` : p));
-              }}
-            />
-          ))}
-        </Grid>
-
-        <HStack gap={2} wrap="wrap">
-          {apps.map((a) => (
-            <Token
-              key={a.id}
-              label={`${a.shortCode} · ${a.name}`}
-              size="sm"
-              onClick={() => {
-                setCode(a.shortCode);
-                onSelectApp(a);
-                onClose();
-              }}
-            />
-          ))}
-        </HStack>
-
-        <HStack justify="between" align="center">
-          <Text size="xsm" color={matched ? 'accent' : 'secondary'}>
-            {matched
-              ? `${matched.name} v${matched.version}`
-              : lang === 'vi'
-                ? 'Nhập 0–6, 88000–88106 hoặc mã 7 số'
-                : 'Enter 0–6, 88000–88106 or 7-digit AFTV code'}
-          </Text>
-          <Button
-            label={tr(lang, 'btnClose')}
-            variant="ghost"
-            size="sm"
-            onClick={onClose}
-          />
-        </HStack>
-      </VStack>
-    </Dialog>
+      <div className="tv-row-between">
+        <span style={{ fontSize: '0.78rem', color: matched ? 'var(--accent-text)' : 'var(--text-muted)' }}>
+          {matched
+            ? `${matched.name} v${matched.version}`
+            : lang === 'vi'
+              ? 'Nhập 0–7, 88000–88107 hoặc mã 7 số'
+              : 'Enter 0–7, 88000–88107 or 7-digit AFTV code'}
+        </span>
+        <button type="button" className="tv-btn tv-btn-sm tv-btn-ghost" onClick={onClose}>
+          {tr(lang, 'btnClose')}
+        </button>
+      </div>
+    </NativeDialog>
   );
 }
 
@@ -385,51 +389,40 @@ export function QrCompanionDialog({
   if (!target) return null;
 
   return (
-    <Dialog
-      isOpen={Boolean(target)}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      width={420}
-      padding={5}
-      purpose="info"
-    >
-      <VStack gap={4} align="stretch">
-        <DialogHeader
-          title={tr(lang, 'qrTitle')}
-          subtitle={target.title}
-          onOpenChange={(open) => {
-            if (!open) onClose();
-          }}
-        />
+    <NativeDialog isOpen={Boolean(target)} onClose={onClose} small>
+      <div className="tv-row-between" style={{ flexWrap: 'nowrap' }}>
+        <div className="tv-col" style={{ gap: 2 }}>
+          <h2 style={{ margin: 0, fontSize: '1.1rem' }}>{tr(lang, 'qrTitle')}</h2>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{target.title}</span>
+        </div>
+        <button type="button" className="tv-icon-btn" aria-label={tr(lang, 'btnClose')} onClick={onClose}>
+          <X size={16} />
+        </button>
+      </div>
 
-        <Center padding={2}>
-          {loading ? (
-            <Spinner size="lg" />
-          ) : (
-            <Center className="kvtv-qr-frame">
-              <img
-                src={`data:image/svg+xml;utf8,${encodeURIComponent(svgMarkup)}`}
-                alt={target.title}
-              />
-            </Center>
-          )}
-        </Center>
-
-        <Code>{target.url}</Code>
-
-        <HStack justify="end" gap={2}>
-          <Button
-            label={tr(lang, 'btnCopyUrl')}
-            variant="secondary"
-            size="sm"
-            icon={<Copy size={14} />}
-            onClick={() => onCopy(target.url)}
+      {loading ? (
+        <div className="tv-skeleton" style={{ width: 218, height: 218, margin: '0 auto' }} />
+      ) : (
+        <div className="tv-qr-box">
+          <img
+            src={`data:image/svg+xml;utf8,${encodeURIComponent(svgMarkup)}`}
+            alt={target.title}
           />
-          <Button label={tr(lang, 'btnClose')} variant="primary" size="sm" onClick={onClose} />
-        </HStack>
-      </VStack>
-    </Dialog>
+        </div>
+      )}
+
+      <span className="tv-code-inline">{target.url}</span>
+
+      <div className="tv-row" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="tv-btn tv-btn-sm tv-btn-glass" onClick={() => onCopy(target.url)}>
+          <Copy size={14} />
+          <span>{tr(lang, 'btnCopyUrl')}</span>
+        </button>
+        <button type="button" className="tv-btn tv-btn-sm tv-btn-primary" onClick={onClose}>
+          {tr(lang, 'btnClose')}
+        </button>
+      </div>
+    </NativeDialog>
   );
 }
 
@@ -440,51 +433,49 @@ interface GuideDialogProps {
 }
 
 export function GuideDialog({ lang, isOpen, onClose }: GuideDialogProps) {
-  const stepsVi = [
-    'Mở Google Play / CH Play trên Android TV → cài ứng dụng Downloader by AFTVnews.',
-    'Bật Tùy chọn nhà phát triển → cho phép Downloader cài ứng dụng không rõ nguồn gốc.',
-    'Mở Downloader → nhập 2179554 (hoặc tv.vndns.net/0) để cài KV-Store TV v1.1.0.',
-    'Trong KV-Store TV, mở tab Cập nhật để quét và nâng cấp 1-chạm tất cả ứng dụng trên TV.',
-  ];
-  const stepsEn = [
-    'Install Downloader by AFTVnews from Google Play on your Android TV or Google TV.',
-    'Enable Unknown Sources permission for Downloader in Android TV Settings → Security.',
-    'Enter 2179554 (or tv.vndns.net/0) to install KV-Store TV v1.1.0 directly.',
-    'Open the Updates tab in KV-Store TV anytime to scan installed packages and update in 1 click.',
-  ];
-  const items = lang === 'vi' ? stepsVi : stepsEn;
+  const items =
+    lang === 'vi'
+      ? [
+          'Mở Google Play / CH Play trên Android TV → cài ứng dụng Downloader by AFTVnews.',
+          'Bật Tùy chọn nhà phát triển → cho phép Downloader cài ứng dụng không rõ nguồn gốc.',
+          'Mở Downloader → nhập 2179554 (hoặc tv.vndns.net/0) để cài KV-Store TV v1.1.0.',
+          'Trong KV-Store TV, mở tab Cập nhật để quét và nâng cấp 1-chạm tất cả ứng dụng trên TV.',
+        ]
+      : [
+          'Install Downloader by AFTVnews from Google Play on your Android TV or Google TV.',
+          'Enable Unknown Sources permission for Downloader in Android TV Settings → Security.',
+          'Enter 2179554 (or tv.vndns.net/0) to install KV-Store TV v1.1.0 directly.',
+          'Open the Updates tab in KV-Store TV anytime to scan installed packages and update in 1 click.',
+        ];
 
   return (
-    <Dialog
-      isOpen={isOpen}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      width={560}
-      padding={5}
-      purpose="info"
-    >
-      <VStack gap={4} align="stretch">
-        <DialogHeader
-          title={tr(lang, 'guideTitle')}
-          subtitle="tv.vndns.net · Downloader 2179554"
-          onOpenChange={(open) => {
-            if (!open) onClose();
-          }}
-        />
-        <List>
-          {items.map((step, i) => (
-            <ListItem
-              key={i}
-              label={`${i + 1}. ${step}`}
-              startContent={<Badge label={String(i + 1)} variant="red" />}
-            />
-          ))}
-        </List>
-        <HStack justify="end">
-          <Button label={tr(lang, 'btnClose')} variant="primary" size="sm" onClick={onClose} />
-        </HStack>
-      </VStack>
-    </Dialog>
+    <NativeDialog isOpen={isOpen} onClose={onClose}>
+      <div className="tv-row-between" style={{ flexWrap: 'nowrap' }}>
+        <div className="tv-col" style={{ gap: 2 }}>
+          <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{tr(lang, 'guideTitle')}</h2>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            tv.vndns.net · Downloader 2179554
+          </span>
+        </div>
+        <button type="button" className="tv-icon-btn" aria-label={tr(lang, 'btnClose')} onClick={onClose}>
+          <X size={16} />
+        </button>
+      </div>
+
+      <ul className="tv-feature-list" style={{ gap: 12 }}>
+        {items.map((step, i) => (
+          <li key={i} style={{ alignItems: 'center' }}>
+            <span className="tv-chip tv-chip-accent tv-chip-mono">{i + 1}</span>
+            <span style={{ color: 'var(--text-primary)', fontSize: '0.88rem' }}>{step}</span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="tv-row" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="tv-btn tv-btn-sm tv-btn-primary" onClick={onClose}>
+          {tr(lang, 'btnClose')}
+        </button>
+      </div>
+    </NativeDialog>
   );
 }

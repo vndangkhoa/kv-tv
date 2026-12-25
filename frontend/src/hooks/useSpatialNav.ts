@@ -102,11 +102,25 @@ export function useSpatialNav(enabled: boolean) {
       if (next) {
         e.preventDefault();
         next.focus();
-        next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+        next.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
       }
     };
 
+    const initialFocusTimer = window.setTimeout(() => {
+      if (!document.activeElement || document.activeElement === document.body) {
+        const first =
+          document.querySelector<HTMLElement>('[data-tv-initial-focus="true"]') ||
+          getScopeContainer().querySelector<HTMLElement>(FOCUS_SELECTOR);
+        if (first && isVisible(first)) {
+          first.focus({ preventScroll: true });
+        }
+      }
+    }, 350);
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(initialFocusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [enabled]);
 }

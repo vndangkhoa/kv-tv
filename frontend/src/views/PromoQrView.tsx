@@ -1,9 +1,3 @@
-import { Badge } from '@astryxdesign/core/Badge';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Grid } from '@astryxdesign/core/Grid';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
 import { ExternalLink, QrCode } from 'lucide-react';
 import { trackAdClick } from '../api/client';
 import { pickLocalized, tr } from '../i18n';
@@ -17,58 +11,57 @@ interface PromoQrViewProps {
 
 export function PromoQrView({ lang, ads, onShowQr }: PromoQrViewProps) {
   return (
-    <VStack gap={5} align="stretch">
-      <VStack gap={1}>
-        <Heading level={2}>{tr(lang, 'promoTitle')}</Heading>
-        <Text size="sm" color="secondary">
-          {tr(lang, 'promoSubtitle')}
-        </Text>
-      </VStack>
+    <>
+      <div className="tv-page-head">
+        <div>
+          <h1 className="tv-page-title">{tr(lang, 'promoTitle')}</h1>
+          <p className="tv-page-sub">{tr(lang, 'promoSubtitle')}</p>
+        </div>
+      </div>
 
-      <Grid columns={{ minWidth: 320, repeat: 'fit' }} gap={4}>
+      <div className="tv-grid-wide">
         {ads.map((ad) => {
           const title = pickLocalized(ad as unknown as Record<string, unknown>, 'title', lang);
           const subtitle = pickLocalized(ad as unknown as Record<string, unknown>, 'subtitle', lang);
-          const cta = pickLocalized(ad as unknown as Record<string, unknown>, 'ctaText', lang) || 'Open';
+          const cta =
+            pickLocalized(ad as unknown as Record<string, unknown>, 'ctaText', lang) || 'Open';
           const url = ad.targetUrl || 'https://tv.vndns.net';
 
           return (
-            <Card key={ad.id} padding={5}>
-              <VStack gap={4} align="stretch" height="100%" justify="between">
-                <VStack gap={2} align="stretch">
-                  <HStack gap={2} align="center" justify="between">
-                    <Badge label={ad.badge || 'PARTNER'} variant="info" />
-                  </HStack>
-                  <Heading level={3}>{title}</Heading>
-                  <Text size="sm" color="secondary">
-                    {subtitle}
-                  </Text>
-                </VStack>
-
-                <HStack gap={2} wrap="wrap">
-                  <Button
-                    label={cta}
-                    variant="primary"
-                    size="sm"
-                    icon={<ExternalLink size={14} />}
-                    href={url}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={() => trackAdClick(ad.id)}
-                  />
-                  <Button
-                    label={tr(lang, 'btnShowQr')}
-                    variant="secondary"
-                    size="sm"
-                    icon={<QrCode size={14} />}
-                    onClick={() => onShowQr(url, title)}
-                  />
-                </HStack>
-              </VStack>
-            </Card>
+            <div key={ad.id} className="tv-surface-card" style={{ justifyContent: 'space-between' }}>
+              <div className="tv-col" style={{ gap: 8 }}>
+                <div>
+                  <span className="tv-chip tv-chip-info">{ad.badge || 'PARTNER'}</span>
+                </div>
+                <h3 style={{ margin: 0, fontSize: '1.15rem' }}>{title}</h3>
+                <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                  {subtitle}
+                </p>
+              </div>
+              <div className="tv-row-wrap">
+                <a
+                  className="tv-btn tv-btn-sm tv-btn-primary"
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => trackAdClick(ad.id)}
+                >
+                  <ExternalLink size={14} />
+                  <span>{cta}</span>
+                </a>
+                <button
+                  type="button"
+                  className="tv-btn tv-btn-sm tv-btn-glass"
+                  onClick={() => onShowQr(url, title)}
+                >
+                  <QrCode size={14} />
+                  <span>{tr(lang, 'btnShowQr')}</span>
+                </button>
+              </div>
+            </div>
           );
         })}
-      </Grid>
-    </VStack>
+      </div>
+    </>
   );
 }

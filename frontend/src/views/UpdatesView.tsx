@@ -1,16 +1,4 @@
 import { useMemo } from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Code } from '@astryxdesign/core/Code';
-import { Divider } from '@astryxdesign/core/Divider';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Table } from '@astryxdesign/core/Table';
-import type { TableColumn } from '@astryxdesign/core/Table';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
 import {
   ArrowDownToLine,
   ArrowUpCircle,
@@ -18,7 +6,7 @@ import {
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
-import { AppIconGlyph } from '../components/AppIconGlyph';
+import { AppLogo, resolveBrandSlug } from '../components/AppLogo';
 import { DownloadProgressRow } from '../components/DownloadProgressRow';
 import { pickLocalized, tr } from '../i18n';
 import type {
@@ -66,384 +54,306 @@ export function UpdatesView({
   onOpenDetails,
   onUpdateAll,
 }: UpdatesViewProps) {
-  const appMap = useMemo(() => {
-    const map = new Map<string, AppItem>();
-    for (const a of apps) map.set(a.id, a);
-    return map;
-  }, [apps]);
-
+  const appMap = useMemo(() => new Map(apps.map((a) => [a.id, a])), [apps]);
   const storeApp = appMap.get('kv-store');
   const selfProgress = progressById['kv-store'];
   const updatesAvailable = updatesReport?.updatesAvailable || [];
   const upToDate = updatesReport?.upToDate || [];
 
-  const releaseColumns: TableColumn<AppItem & Record<string, unknown>>[] = useMemo(
-    () => [
-      {
-        key: 'name',
-        header: lang === 'vi' ? 'Ứng dụng' : 'Application',
-        renderCell: (item) => (
-          <HStack gap={3} align="center">
-            <AppIconGlyph id={item.id} iconType={item.iconType} />
-            <VStack gap={0}>
-              <Text weight="semibold">{item.name}</Text>
-              <Text size="xsm" color="secondary" className="kvtv-mono">
-                {item.packageName}
-              </Text>
-            </VStack>
-          </HStack>
-        ),
-      },
-      {
-        key: 'version',
-        header: tr(lang, 'versionLatest'),
-        renderCell: (item) => (
-          <VStack gap={1}>
-            <HStack gap={1} align="center">
-              <Badge label={`v${item.version}`} variant="info" />
-              <Text size="xsm" color="secondary">
-                #{item.versionCode}
-              </Text>
-            </HStack>
-            <Text size="xsm" color="secondary">
-              {item.fileSizeFormatted || item.size}
-            </Text>
-          </VStack>
-        ),
-      },
-      {
-        key: 'changelog',
-        header: tr(lang, 'whatsNewTitle'),
-        renderCell: (item) => {
-          const changelog = pickLocalized(
-            item as unknown as Record<string, unknown>,
-            'changelog',
-            lang
-          );
-          const summary =
-            changelog ||
-            pickLocalized(item as unknown as Record<string, unknown>, 'presetSummary', lang);
-          return (
-            <Text size="xsm" color="secondary" maxLines={2}>
-              {summary}
-            </Text>
-          );
-        },
-      },
-      {
-        key: 'sha256',
-        header: 'SHA-256 & Code',
-        renderCell: (item) => (
-          <VStack gap={1}>
-            <Code>{item.sha256 ? `${item.sha256.slice(0, 14)}…` : '-'}</Code>
-            <Token label={item.aftvCode ? `AFTV ${item.aftvCode}` : `/${item.shortCode}`} size="sm" />
-          </VStack>
-        ),
-      },
-      {
-        key: 'actions',
-        header: lang === 'vi' ? 'Tải xuống' : 'Action',
-        align: 'end',
-        renderCell: (item) => (
-          <HStack gap={2} justify="end">
-            <Button
-              label={tr(lang, 'btnDownloadApk')}
-              variant="primary"
-              size="sm"
-              icon={<ArrowDownToLine size={14} />}
-              onClick={() => onInstallApp(item)}
-            />
-            <Button
-              label={tr(lang, 'btnDetails')}
-              variant="secondary"
-              size="sm"
-              onClick={() => onOpenDetails(item)}
-            />
-          </HStack>
-        ),
-      },
-    ],
-    [lang, onInstallApp, onOpenDetails]
-  );
-
   return (
-    <VStack gap={5} align="stretch">
-      <HStack gap={4} wrap="wrap" align="center" justify="between">
-        <VStack gap={1}>
-          <Heading level={2}>{tr(lang, 'updatesTitle')}</Heading>
-          <Text size="sm" color="secondary">
+    <>
+      <div className="tv-page-head">
+        <div>
+          <h1 className="tv-page-title">{tr(lang, 'updatesTitle')}</h1>
+          <p className="tv-page-sub">
             {isNative ? tr(lang, 'updatesSubtitleTv') : tr(lang, 'updatesSubtitleWeb')}
-          </Text>
-        </VStack>
+          </p>
+        </div>
 
-        <HStack gap={2} wrap="wrap">
+        <div className="tv-row-wrap">
           {isNative && updatesAvailable.length > 0 && (
-            <Button
-              label={`${tr(lang, 'btnUpdateAll')} (${updatesAvailable.length})`}
-              variant="primary"
-              size="md"
-              icon={<ArrowUpCircle size={16} />}
+            <button
+              type="button"
+              className="tv-btn tv-btn-accent"
               onClick={() => onUpdateAll(updatesAvailable)}
-            />
+            >
+              <ArrowUpCircle size={16} />
+              <span>
+                {tr(lang, 'btnUpdateAll')} ({updatesAvailable.length})
+              </span>
+            </button>
           )}
-          <Button
-            label={tr(lang, 'btnCheckUpdates')}
-            variant="secondary"
-            size="md"
-            icon={<RefreshCw size={16} />}
-            isLoading={checkingUpdates}
+          <button
+            type="button"
+            className="tv-btn tv-btn-glass"
+            disabled={checkingUpdates}
             onClick={onCheckUpdates}
-          />
-        </HStack>
-      </HStack>
+          >
+            <RefreshCw size={15} />
+            <span>{tr(lang, 'btnCheckUpdates')}</span>
+          </button>
+        </div>
+      </div>
 
       {isNative && !canInstallUnknown && (
-        <Banner
-          status="warning"
-          title={tr(lang, 'updatesPermissionMissing')}
-          endContent={
-            <Button
-              label={tr(lang, 'updatesOpenPermission')}
-              variant="primary"
-              size="sm"
-              onClick={onOpenUnknownSources}
-            />
-          }
-        />
+        <div className="tv-banner tv-banner-warn">
+          <div className="tv-banner-text">
+            <strong>{tr(lang, 'updatesPermissionMissing')}</strong>
+          </div>
+          <button type="button" className="tv-btn tv-btn-sm tv-btn-primary" onClick={onOpenUnknownSources}>
+            {tr(lang, 'updatesOpenPermission')}
+          </button>
+        </div>
       )}
 
       {!isNative && (
-        <Banner
-          status="info"
-          title={tr(lang, 'updatesWebBannerTitle')}
-          description={tr(lang, 'updatesWebBannerDesc')}
-          endContent={
-            storeApp ? (
-              <Button
-                label={`${tr(lang, 'btnDownloadApk')} (v${storeApp.version})`}
-                variant="primary"
-                size="sm"
-                icon={<ArrowDownToLine size={15} />}
-                onClick={() => onInstallApp(storeApp)}
-              />
-            ) : null
-          }
-        />
+        <div className="tv-banner tv-banner-info">
+          <div className="tv-banner-text">
+            <strong>{tr(lang, 'updatesWebBannerTitle')}</strong>
+            <p>{tr(lang, 'updatesWebBannerDesc')}</p>
+          </div>
+          {storeApp && (
+            <button type="button" className="tv-btn tv-btn-sm tv-btn-primary" onClick={() => onInstallApp(storeApp)}>
+              <ArrowDownToLine size={14} />
+              <span>
+                {tr(lang, 'btnDownloadApk')} (v{storeApp.version})
+              </span>
+            </button>
+          )}
+        </div>
       )}
 
       {storeApp && (
-        <Card padding={4} className="kvtv-hero-card">
-          <VStack gap={3} align="stretch">
-            <HStack gap={4} wrap="wrap" align="center" justify="between">
-              <HStack gap={3} align="center">
-                <AppIconGlyph id="kv-store" iconType="store" />
-                <VStack gap={1}>
-                  <HStack gap={2} align="center" wrap="wrap">
-                    <Heading level={3}>{tr(lang, 'updatesSelfCardTitle')}</Heading>
-                    {selfUpdate?.updateAvailable ? (
-                      <Badge label={tr(lang, 'statusUpdate')} variant="warning" />
-                    ) : (
-                      <Badge label={`v${storeApp.version}`} variant="success" />
-                    )}
-                  </HStack>
-                  <Text size="sm" color="secondary">
-                    {selfUpdate?.updateAvailable
-                      ? `${tr(lang, 'versionCurrent')}: v${selfUpdate.currentVersionName || '1.0.0'} -> ${tr(lang, 'versionLatest')}: v${selfUpdate.latestVersionName}`
-                      : isNative
-                        ? tr(lang, 'updatesSelfUpToDate')
-                        : `${tr(lang, 'versionLatest')}: v${storeApp.version} (${storeApp.fileSizeFormatted || storeApp.size})`}
-                  </Text>
-                </VStack>
-              </HStack>
+        <div className="tv-surface-card tv-preset-card brand-store">
+          <div className="tv-row-between">
+            <div className="tv-row" style={{ gap: 14 }}>
+              <AppLogo id="kv-store" size="md" />
+              <div className="tv-col" style={{ gap: 4 }}>
+                <div className="tv-row-wrap">
+                  <h3 style={{ margin: 0, fontSize: '1.05rem' }}>{tr(lang, 'updatesSelfCardTitle')}</h3>
+                  <span className={`tv-chip ${selfUpdate?.updateAvailable ? 'tv-chip-warn' : 'tv-chip-ok'}`}>
+                    {selfUpdate?.updateAvailable ? tr(lang, 'statusUpdate') : `v${storeApp.version}`}
+                  </span>
+                </div>
+                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  {selfUpdate?.updateAvailable
+                    ? `${tr(lang, 'versionCurrent')}: v${selfUpdate.currentVersionName || '1.0.0'} → v${selfUpdate.latestVersionName}`
+                    : isNative
+                      ? tr(lang, 'updatesSelfUpToDate')
+                      : `${tr(lang, 'versionLatest')}: v${storeApp.version} (${storeApp.fileSizeFormatted || storeApp.size})`}
+                </span>
+              </div>
+            </div>
 
-              {selfProgress ? (
+            {selfProgress ? (
+              <div style={{ minWidth: 220 }}>
                 <DownloadProgressRow lang={lang} progress={selfProgress} />
-              ) : (
-                <HStack gap={2}>
-                  <Button
-                    label={
-                      selfUpdate?.updateAvailable || !isNative
-                        ? tr(lang, isNative ? 'btnUpdate' : 'btnDownloadApk')
-                        : tr(lang, 'btnCheckUpdates')
-                    }
-                    variant={selfUpdate?.updateAvailable ? 'primary' : 'secondary'}
-                    size="sm"
-                    onClick={() =>
-                      selfUpdate?.updateAvailable || !isNative
-                        ? onSelfUpdate(storeApp)
-                        : onCheckUpdates()
-                    }
-                  />
-                  <Button
-                    label={tr(lang, 'btnDetails')}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onOpenDetails(storeApp)}
-                  />
-                </HStack>
-              )}
-            </HStack>
-
-            {pickLocalized(storeApp as unknown as Record<string, unknown>, 'changelog', lang) && (
-              <>
-                <Divider />
-                <Text size="xsm" color="secondary" wordBreak="break-word">
-                  {pickLocalized(storeApp as unknown as Record<string, unknown>, 'changelog', lang)}
-                </Text>
-              </>
+              </div>
+            ) : (
+              <div className="tv-row-wrap">
+                <button
+                  type="button"
+                  className={`tv-btn tv-btn-sm ${selfUpdate?.updateAvailable ? 'tv-btn-accent' : 'tv-btn-glass'}`}
+                  onClick={() =>
+                    selfUpdate?.updateAvailable || !isNative
+                      ? onSelfUpdate(storeApp)
+                      : onCheckUpdates()
+                  }
+                >
+                  {selfUpdate?.updateAvailable || !isNative
+                    ? tr(lang, isNative ? 'btnUpdate' : 'btnDownloadApk')
+                    : tr(lang, 'btnCheckUpdates')}
+                </button>
+                <button type="button" className="tv-btn tv-btn-sm tv-btn-ghost" onClick={() => onOpenDetails(storeApp)}>
+                  {tr(lang, 'btnDetails')}
+                </button>
+              </div>
             )}
-          </VStack>
-        </Card>
+          </div>
+        </div>
       )}
 
       {isNative ? (
-        <VStack gap={4} align="stretch">
-          <VStack gap={3} align="stretch">
-            <HStack gap={2} align="center">
-              <Heading level={3}>{tr(lang, 'updatesSectionAvailable')}</Heading>
-              <Badge
-                label={String(updatesAvailable.length)}
-                variant={updatesAvailable.length > 0 ? 'warning' : 'neutral'}
-              />
-            </HStack>
+        <>
+          <section className="tv-section">
+            <div className="tv-section-title-group">
+              <h2 className="tv-section-title">{tr(lang, 'updatesSectionAvailable')}</h2>
+              <span className="tv-section-count">{updatesAvailable.length}</span>
+            </div>
 
             {updatesAvailable.length === 0 ? (
-              <Card padding={4}>
-                <HStack gap={3} align="center">
-                  <CheckCircle2 size={20} />
-                  <VStack gap={0}>
-                    <Text weight="semibold">{tr(lang, 'updatesEmptyTitle')}</Text>
-                    <Text size="xsm" color="secondary">
+              <div className="tv-surface-card">
+                <div className="tv-row" style={{ gap: 12 }}>
+                  <CheckCircle2 size={22} color="var(--ok)" />
+                  <div className="tv-col" style={{ gap: 2 }}>
+                    <strong>{tr(lang, 'updatesEmptyTitle')}</strong>
+                    <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                       {tr(lang, 'updatesEmptyDesc')}
-                    </Text>
-                  </VStack>
-                </HStack>
-              </Card>
+                    </span>
+                  </div>
+                </div>
+              </div>
             ) : (
-              <VStack gap={3} align="stretch">
-                {updatesAvailable.map((entry) => {
-                  const fullApp = appMap.get(entry.id);
-                  const prog = progressById[entry.id];
-                  const detail = installedById[entry.id];
-                  const changelog = lang === 'vi' ? entry.changelog_vi : entry.changelog_en;
-                  return (
-                    <Card key={entry.id} padding={4}>
-                      <VStack gap={3} align="stretch">
-                        <HStack gap={4} wrap="wrap" align="center" justify="between">
-                          <HStack gap={3} align="center">
-                            <AppIconGlyph id={entry.id} iconType={fullApp?.iconType} />
-                            <VStack gap={1}>
-                              <HStack gap={2} align="center" wrap="wrap">
-                                <Heading level={4}>{entry.name}</Heading>
-                                <Badge label={`v${entry.installedVersion || '?'} -> v${entry.latestVersion}`} variant="warning" />
-                                {entry.signatureMismatch && (
-                                  <Badge
-                                    label={tr(lang, 'statusSignatureSwap')}
-                                    variant="red"
-                                  />
-                                )}
-                              </HStack>
-                              <Text size="xsm" color="secondary">
-                                {entry.packageName} · {entry.size}
-                              </Text>
-                            </VStack>
-                          </HStack>
-
-                          <HStack gap={2}>
-                            {fullApp && (
-                              <>
-                                <Button
-                                  label={tr(lang, 'btnUpdate')}
-                                  variant="primary"
-                                  size="sm"
-                                  icon={<ArrowUpCircle size={15} />}
-                                  onClick={() => onInstallApp(fullApp)}
-                                />
-                                <Button
-                                  label={tr(lang, 'btnDetails')}
-                                  variant="secondary"
-                                  size="sm"
-                                  onClick={() => onOpenDetails(fullApp)}
-                                />
-                              </>
+              updatesAvailable.map((entry) => {
+                const fullApp = appMap.get(entry.id);
+                const prog = progressById[entry.id];
+                const detail = installedById[entry.id];
+                const changelog = lang === 'vi' ? entry.changelog_vi : entry.changelog_en;
+                return (
+                  <div key={entry.id} className={`tv-surface-card tv-preset-card brand-${resolveBrandSlug(entry.id, fullApp?.iconType)}`}>
+                    <div className="tv-row-between">
+                      <div className="tv-row" style={{ gap: 14 }}>
+                        <AppLogo id={entry.id} iconType={fullApp?.iconType} size="md" />
+                        <div className="tv-col" style={{ gap: 4 }}>
+                          <div className="tv-row-wrap">
+                            <strong>{entry.name}</strong>
+                            <span className="tv-chip tv-chip-warn">
+                              v{entry.installedVersion || '?'} → v{entry.latestVersion}
+                            </span>
+                            {entry.signatureMismatch && (
+                              <span className="tv-chip tv-chip-accent">{tr(lang, 'statusSignatureSwap')}</span>
                             )}
-                          </HStack>
-                        </HStack>
+                          </div>
+                          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                            {entry.packageName} · {entry.size}
+                          </span>
+                        </div>
+                      </div>
 
-                        {prog && <DownloadProgressRow lang={lang} progress={prog} />}
+                      {fullApp && (
+                        <div className="tv-row-wrap">
+                          <button type="button" className="tv-btn tv-btn-sm tv-btn-accent" onClick={() => onInstallApp(fullApp)}>
+                            <ArrowUpCircle size={14} />
+                            <span>{tr(lang, 'btnUpdate')}</span>
+                          </button>
+                          <button type="button" className="tv-btn tv-btn-sm tv-btn-glass" onClick={() => onOpenDetails(fullApp)}>
+                            {tr(lang, 'btnDetails')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
 
-                        {changelog && (
-                          <Text size="xsm" color="secondary">
-                            {changelog}
-                          </Text>
-                        )}
-                        {detail?.signatureMismatch && (
-                          <HStack gap={2} align="center">
-                            <ShieldAlert size={14} />
-                            <Text size="xsm" color="accent">
-                              {lang === 'vi'
-                                ? 'KV-Store sẽ tự mở hộp thoại gỡ bản cũ khác chữ ký trước khi cài bản mới.'
-                                : 'KV-Store will prompt to uninstall the incompatible signature before installing the official build.'}
-                            </Text>
-                          </HStack>
-                        )}
-                      </VStack>
-                    </Card>
-                  );
-                })}
-              </VStack>
+                    {prog && <DownloadProgressRow lang={lang} progress={prog} />}
+                    {changelog && (
+                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)', whiteSpace: 'pre-line' }}>
+                        {changelog}
+                      </p>
+                    )}
+                    {detail?.signatureMismatch && (
+                      <div className="tv-row" style={{ color: 'var(--accent-text)', fontSize: '0.78rem' }}>
+                        <ShieldAlert size={14} />
+                        <span>
+                          {lang === 'vi'
+                            ? 'KV-Store sẽ tự mở hộp thoại gỡ bản cũ khác chữ ký trước khi cài bản mới.'
+                            : 'KV-Store will prompt to uninstall the incompatible signature first.'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
-          </VStack>
+          </section>
 
           {upToDate.length > 0 && (
-            <VStack gap={3} align="stretch">
-              <HStack gap={2} align="center">
-                <Heading level={3}>{tr(lang, 'updatesSectionUpToDate')}</Heading>
-                <Badge label={String(upToDate.length)} variant="success" />
-              </HStack>
-              <Card padding={3}>
-                <VStack gap={2} align="stretch">
-                  {upToDate.map((u) => {
-                    const fullApp = appMap.get(u.id);
-                    return (
-                      <HStack key={u.id} gap={3} align="center" justify="between">
-                        <HStack gap={2} align="center">
-                          <StatusDot variant="success" label={u.name} />
-                          <Token label={`v${u.latestVersion}`} size="sm" />
-                        </HStack>
-                        {fullApp && (
-                          <Button
-                            label={tr(lang, 'btnDetails')}
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => onOpenDetails(fullApp)}
-                          />
-                        )}
-                      </HStack>
-                    );
-                  })}
-                </VStack>
-              </Card>
-            </VStack>
+            <section className="tv-section">
+              <div className="tv-section-title-group">
+                <h2 className="tv-section-title">{tr(lang, 'updatesSectionUpToDate')}</h2>
+                <span className="tv-section-count">{upToDate.length}</span>
+              </div>
+              <div className="tv-surface-card">
+                {upToDate.map((u) => {
+                  const fullApp = appMap.get(u.id);
+                  return (
+                    <div key={u.id} className="tv-row-between">
+                      <div className="tv-row">
+                        <span className="tv-dot" />
+                        <span style={{ fontWeight: 600 }}>{u.name}</span>
+                        <span className="tv-chip tv-chip-mono">v{u.latestVersion}</span>
+                      </div>
+                      {fullApp && (
+                        <button type="button" className="tv-btn tv-btn-sm tv-btn-ghost" onClick={() => onOpenDetails(fullApp)}>
+                          {tr(lang, 'btnDetails')}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           )}
-        </VStack>
+        </>
       ) : (
-        <VStack gap={3} align="stretch">
-          <HStack gap={2} align="center">
-            <Heading level={3}>{tr(lang, 'updatesSectionCatalog')}</Heading>
-            <Badge label={String(apps.length)} variant="neutral" />
-          </HStack>
-          <Card padding={2}>
-            <Table
-              data={apps as Array<AppItem & Record<string, unknown>>}
-              columns={releaseColumns}
-              density="balanced"
-              dividers="rows"
-              hasHover
-            />
-          </Card>
-        </VStack>
+        <section className="tv-section">
+          <div className="tv-section-title-group">
+            <h2 className="tv-section-title">{tr(lang, 'updatesSectionCatalog')}</h2>
+            <span className="tv-section-count">{apps.length}</span>
+          </div>
+          <div className="tv-table-wrap">
+            <table className="tv-table">
+              <thead>
+                <tr>
+                  <th>{lang === 'vi' ? 'Ứng dụng' : 'Application'}</th>
+                  <th>{tr(lang, 'versionLatest')}</th>
+                  <th>{tr(lang, 'whatsNewTitle')}</th>
+                  <th>SHA-256 / Code</th>
+                  <th style={{ textAlign: 'right' }}>{lang === 'vi' ? 'Thao tác' : 'Action'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {apps.map((item) => {
+                  const changelog =
+                    pickLocalized(item as unknown as Record<string, unknown>, 'changelog', lang) ||
+                    pickLocalized(item as unknown as Record<string, unknown>, 'presetSummary', lang);
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <div className="tv-row" style={{ gap: 12 }}>
+                          <AppLogo id={item.id} iconType={item.iconType} size="sm" />
+                          <div className="tv-col" style={{ gap: 2 }}>
+                            <strong>{item.name}</strong>
+                            <span className="tv-code-inline">{item.packageName}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="tv-col" style={{ gap: 4 }}>
+                          <span className="tv-chip tv-chip-info tv-chip-mono">v{item.version}</span>
+                          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                            {item.fileSizeFormatted || item.size} · #{item.versionCode}
+                          </span>
+                        </div>
+                      </td>
+                      <td style={{ maxWidth: 320, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                        {changelog}
+                      </td>
+                      <td>
+                        <div className="tv-col" style={{ gap: 4 }}>
+                          <span className="tv-code-inline">{item.sha256 ? `${item.sha256.slice(0, 12)}…` : '-'}</span>
+                          <span className="tv-chip tv-chip-mono">
+                            {item.aftvCode ? `AFTV ${item.aftvCode}` : `/${item.shortCode}`}
+                          </span>
+                        </div>
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <div className="tv-row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+                          <button type="button" className="tv-btn tv-btn-sm tv-btn-accent" onClick={() => onInstallApp(item)}>
+                            <ArrowDownToLine size={13} />
+                            <span>{tr(lang, 'btnDownloadApk')}</span>
+                          </button>
+                          <button type="button" className="tv-btn tv-btn-sm tv-btn-glass" onClick={() => onOpenDetails(item)}>
+                            {tr(lang, 'btnDetails')}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
-    </VStack>
+    </>
   );
 }

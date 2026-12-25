@@ -1,13 +1,5 @@
-import { Badge } from '@astryxdesign/core/Badge';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Grid } from '@astryxdesign/core/Grid';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
 import { ArrowDownToLine, CheckCircle2, ExternalLink } from 'lucide-react';
-import { AppIconGlyph } from '../components/AppIconGlyph';
+import { AppLogo, resolveBrandSlug } from '../components/AppLogo';
 import { pickLocalized, pickLocalizedList, tr } from '../i18n';
 import type { AppItem, Lang } from '../types';
 
@@ -29,108 +21,85 @@ export function PresetsView({
   const preconfigured = apps.filter((a) => a.preConfigured);
 
   return (
-    <VStack gap={5} align="stretch">
-      <VStack gap={1}>
-        <Heading level={2}>{tr(lang, 'presetTitle')}</Heading>
-        <Text size="sm" color="secondary">
-          {tr(lang, 'presetSubtitle')}
-        </Text>
-      </VStack>
+    <>
+      <div className="tv-page-head">
+        <div>
+          <h1 className="tv-page-title">{tr(lang, 'presetTitle')}</h1>
+          <p className="tv-page-sub">{tr(lang, 'presetSubtitle')}</p>
+        </div>
+      </div>
 
-      <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={4}>
+      <div className="tv-grid-wide">
         {preconfigured.map((app) => {
+          const slug = resolveBrandSlug(app.id, app.iconType);
           const features = pickLocalizedList(
             app as unknown as Record<string, unknown>,
             'presetFeatures',
             lang
           );
-          const desc = pickLocalized(
-            app as unknown as Record<string, unknown>,
-            'description',
-            lang
-          );
-          const notes = pickLocalized(
-            app as unknown as Record<string, unknown>,
-            'notes',
-            lang
-          );
+          const desc = pickLocalized(app as unknown as Record<string, unknown>, 'description', lang);
+          const notes = pickLocalized(app as unknown as Record<string, unknown>, 'notes', lang);
 
           return (
-            <Card key={app.id} padding={4}>
-              <VStack gap={3} align="stretch" height="100%" justify="between">
-                <VStack gap={3} align="stretch">
-                  <HStack gap={3} align="center" justify="between">
-                    <HStack gap={3} align="center">
-                      <AppIconGlyph id={app.id} iconType={app.iconType} />
-                      <VStack gap={0}>
-                        <Heading level={4}>{app.name}</Heading>
-                        <Text size="xsm" color="secondary">
-                          v{app.version} · {app.fileSizeFormatted || app.size}
-                        </Text>
-                      </VStack>
-                    </HStack>
-                    <Badge label={app.aftvCode || app.shortCode} variant="info" />
-                  </HStack>
+            <div key={app.id} className={`tv-surface-card tv-preset-card brand-${slug}`} style={{ justifyContent: 'space-between' }}>
+              <div className="tv-col" style={{ gap: 12 }}>
+                <div className="tv-row-between">
+                  <div className="tv-row" style={{ gap: 12 }}>
+                    <AppLogo id={app.id} iconType={app.iconType} size="md" />
+                    <div className="tv-col" style={{ gap: 2 }}>
+                      <strong style={{ fontSize: '1.02rem' }}>{app.name}</strong>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        v{app.version} · {app.fileSizeFormatted || app.size}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="tv-chip tv-chip-info tv-chip-mono">
+                    {app.aftvCode || app.shortCode}
+                  </span>
+                </div>
 
-                  <Text size="sm" color="secondary">
-                    {desc}
-                  </Text>
+                <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{desc}</p>
 
-                  <List>
-                    {features.map((feat, idx) => (
-                      <ListItem
-                        key={idx}
-                        label={feat}
-                        startContent={<CheckCircle2 size={15} />}
-                      />
-                    ))}
-                  </List>
+                <ul className="tv-feature-list">
+                  {features.map((feat, idx) => (
+                    <li key={idx}>
+                      <CheckCircle2 size={15} />
+                      <span>{feat}</span>
+                    </li>
+                  ))}
+                </ul>
 
-                  {notes && (
-                    <Text size="xsm" color="accent">
-                      {notes}
-                    </Text>
-                  )}
-                </VStack>
+                {notes && (
+                  <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--accent-text)' }}>{notes}</p>
+                )}
+              </div>
 
-                <HStack gap={2} wrap="wrap">
-                  <Button
-                    label={tr(lang, isNative ? 'btnInstall' : 'btnDownloadApk')}
-                    variant="primary"
-                    size="sm"
-                    icon={<ArrowDownToLine size={14} />}
-                    onClick={() => onInstallApp(app)}
-                  />
-                  <Button
-                    label={tr(lang, 'btnDetails')}
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onOpenDetails(app)}
-                  />
-                  {app.presetUrl && !isNative && (
-                    <Button
-                      label="Preset"
-                      variant="ghost"
-                      size="sm"
-                      icon={<ExternalLink size={14} />}
-                      href={app.presetUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    />
-                  )}
-                </HStack>
-              </VStack>
-            </Card>
+              <div className="tv-row-wrap">
+                <button type="button" className="tv-btn tv-btn-sm tv-btn-accent" onClick={() => onInstallApp(app)}>
+                  <ArrowDownToLine size={14} />
+                  <span>{tr(lang, isNative ? 'btnInstall' : 'btnDownloadApk')}</span>
+                </button>
+                <button type="button" className="tv-btn tv-btn-sm tv-btn-glass" onClick={() => onOpenDetails(app)}>
+                  {tr(lang, 'btnDetails')}
+                </button>
+                {app.presetUrl && !isNative && (
+                  <a className="tv-btn tv-btn-sm tv-btn-ghost" href={app.presetUrl} target="_blank" rel="noreferrer">
+                    <ExternalLink size={14} />
+                    <span>Preset</span>
+                  </a>
+                )}
+              </div>
+            </div>
           );
         })}
-      </Grid>
+      </div>
 
-      <HStack gap={2} wrap="wrap">
-        <Token label="yt.khoavo.vndns.net" size="sm" />
-        <Token label="n.khoavo.vndns.net" size="sm" />
-        <Token label="u.khoavo.vndns.net" size="sm" />
-        <Token label="tv.vndns.net" size="sm" />
-      </HStack>
-    </VStack>
+      <div className="tv-row-wrap">
+        <span className="tv-chip tv-chip-mono">yt.khoavo.vndns.net</span>
+        <span className="tv-chip tv-chip-mono">n.khoavo.vndns.net</span>
+        <span className="tv-chip tv-chip-mono">u.khoavo.vndns.net</span>
+        <span className="tv-chip tv-chip-mono">tv.vndns.net</span>
+      </div>
+    </>
   );
 }

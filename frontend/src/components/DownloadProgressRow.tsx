@@ -1,4 +1,3 @@
-import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { tr } from '../i18n';
 import type { DownloadProgressState, Lang } from '../types';
 
@@ -21,21 +20,26 @@ export function DownloadProgressRow({ lang, progress }: DownloadProgressRowProps
 
   const label = phaseLabelMap[progress.phase] || tr(lang, 'phaseDownloading');
   const indeterminate = progress.phase === 'downloading' && progress.totalBytes <= 0;
-  const variant =
+  const pct = Math.max(0, Math.min(100, Math.round(progress.percent || 0)));
+  const toneClass =
     progress.phase === 'permission_required' || progress.phase === 'uninstalling_old'
-      ? 'warning'
+      ? 'is-warn'
       : progress.phase === 'installing' || progress.phase === 'done'
-        ? 'success'
-        : 'accent';
+        ? 'is-ok'
+        : '';
 
   return (
-    <ProgressBar
-      label={label}
-      value={progress.percent}
-      max={100}
-      hasValueLabel={!indeterminate}
-      isIndeterminate={indeterminate}
-      variant={variant}
-    />
+    <div className="tv-progress" role="progressbar" aria-label={label} aria-valuenow={indeterminate ? undefined : pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className="tv-progress-row">
+        <span>{label}</span>
+        {!indeterminate && <span className="tv-chip-mono">{pct}%</span>}
+      </div>
+      <div className="tv-progress-track">
+        <div
+          className={`tv-progress-fill ${toneClass} ${indeterminate ? 'is-indet' : ''}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
   );
 }
