@@ -18,8 +18,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CONNECT_SH="/mnt/data/Projects/thuevpsgiare/connect.sh"
-DOCKER_IMAGE_INTERFACE="vndangkhoa/kv-tv-interface:latest"
-DOCKER_IMAGE_BACKEND="vndangkhoa/kv-tv-backend:latest"
+TAG="${IMAGE_TAG:-$(date +%Y%m%d-%H%M)-$(git rev-parse --short HEAD 2>/dev/null || echo local)}"
+if [[ "${TAG}" == "latest" || "${TAG}" == "current" ]]; then
+  echo "ERROR: Refusing mutable tag '${TAG}'. Use an immutable version tag (e.g. IMAGE_TAG=v1.2.3)." >&2
+  exit 2
+fi
+DOCKER_IMAGE_INTERFACE="vndangkhoa/kv-tv-interface:${TAG}"
+DOCKER_IMAGE_BACKEND="vndangkhoa/kv-tv-backend:${TAG}"
 COMMIT_MSG="${1:-feat: split Docker images (interface + backend) and enable 1-click VPS download with Forgejo fallback}"
 
 cd "${PROJECT_DIR}"
@@ -128,8 +133,10 @@ echo " [3/5] Deploying Interface + Backend to thuevpsgiare VPS (/opt/dockhand/st
 echo "======================================================================"
 "${CONNECT_SH}" "mkdir -p /opt/dockhand/stacks/kv-tv/data /opt/dockhand/stacks/kv-tv/uploads"
 
+# Write immutable tag + optional FORGEJO_TOKEN without clobbering existing .env keys
+"${CONNECT_SH}" "touch /opt/dockhand/stacks/kv-tv/.env && chmod 600 /opt/dockhand/stacks/kv-tv/.env && sed -i '/^KV_TV_TAG=/d' /opt/dockhand/stacks/kv-tv/.env && echo 'KV_TV_TAG=${TAG}' >> /opt/dockhand/stacks/kv-tv/.env"
 if [ -n "${FORGEJO_TOKEN:-}" ]; then
-  echo "FORGEJO_TOKEN=${FORGEJO_TOKEN}" | "${CONNECT_SH}" "cat > /opt/dockhand/stacks/kv-tv/.env && chmod 600 /opt/dockhand/stacks/kv-tv/.env"
+  echo "FORGEJO_TOKEN=${FORGEJO_TOKEN}" | "${CONNECT_SH}" "sed -i '/^FORGEJO_TOKEN=/d' /opt/dockhand/stacks/kv-tv/.env && cat >> /opt/dockhand/stacks/kv-tv/.env && chmod 600 /opt/dockhand/stacks/kv-tv/.env"
 fi
 
 # Seed initial store.json on VPS only if it does not exist yet (never overwrite live catalog!)
@@ -171,4 +178,6 @@ echo "   - Admin 2FA Console   : https://tv.vndns.net/admin"
 echo "   - Forgejo             : https://git.khoavo.myds.me/vndangkhoa/kv-tv"
 echo "   - GitLab              : https://gitlab.khoavo.myds.me/vndangkhoa/kv-tv"
 echo "   - GitHub              : https://github.com/vndangkhoa/kv-tv"
+echo "   - Immutable Tag       : ${TAG}"
+echo "   - K3s Rollout Cmd     : kubectl -n kv-tv set image deploy/kv-tv-interface kv-tv-interface=${DOCKER_IMAGE_INTERFACE} && kubectl -n kv-tv set image deploy/kv-tv-backend kv-tv-backend=${DOCKER_IMAGE_BACKEND}"
 echo "======================================================================"
